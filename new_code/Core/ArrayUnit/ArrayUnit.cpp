@@ -37,25 +37,13 @@ void ArrayUnit<T>::run() {
         weight_buffer.value.clear();
         weight_buffer.value.reserve(total_elems);
 
-        const bool use_kv = (current_inst.mode == LLM_SIM_INST::ArrayInst_t::QK ||
-                               current_inst.mode == LLM_SIM_INST::ArrayInst_t::SV);
-
         for (int r = 0; r < chunks; ++r) {
-            if (use_kv) {
-                while (kv_buf_in.num_available() == 0)
-                    wait();
-                LLM_SIM_DATA::DataPtr_t<T> chunk = kv_buf_in.read();
-                weight_buffer.value.insert(weight_buffer.value.end(),
-                                           chunk->value.begin(),
-                                           chunk->value.end());
-            } else {
-                while (dram_data_in.num_available() == 0)
-                    wait();
-                LLM_SIM_DRAM::ReqPtr_t<T> req = dram_data_in.read();
-                weight_buffer.value.insert(weight_buffer.value.end(),
-                                           req->data.begin(),
-                                           req->data.end());
-            }
+            while (weight_buf_in.num_available() == 0)
+                wait();
+            LLM_SIM_DATA::DataPtr_t<T> chunk = weight_buf_in.read();
+            weight_buffer.value.insert(weight_buffer.value.end(),
+                                       chunk->value.begin(),
+                                       chunk->value.end());
         }
 
         // Read current input from signal
