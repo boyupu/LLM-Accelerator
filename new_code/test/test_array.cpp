@@ -2,20 +2,19 @@
 //
 // What is tested
 // ──────────────
-// 1. IS  mode  – GEMV via DRAM (single chunk)
-// 2. OS  mode  – GEMV via DRAM (single chunk, different input)
-// 3. QK  mode  – attention scores via KV buffer
-// 4. SV  mode  – attention context via KV buffer
-// 5. IS  mode  – GEMV via DRAM (multi-chunk: 72 elements > WEIGHT_BUF_BANDWIDTH=64)
+// 1. IS  mode  – GEMV (single chunk)
+// 2. OS  mode  – GEMV (single chunk, different input)
+// 3. QK  mode  – attention scores via weight_buf_in
+// 4. SV  mode  – attention context via weight_buf_in
+// 5. IS  mode  – GEMV (multi-chunk: 72 elements > WEIGHT_BUF_BANDWIDTH=64)
 //
 // For every test
 // ──────────────
 // * array_busy / array_out_busy are LOW before instruction injection
 // * Both signals go HIGH on the same cycle the instruction is read
 // * Both signals go LOW after the operation + overhead cycles complete
-// * For DRAM modes: the DRAM Req_t::data.size() equals row*col
-// * For KV modes : the DRAM Req_t is still issued (size==row*col) but
-//                  no DRAM data is returned; KV data is pre-loaded in kv_fifo
+// * The DRAM Req_t::data.size() equals row*col
+// * Weight data is always supplied via weight_buf_in (DataPtr_t chunks)
 // * Output DataPtr_t has correct size and numerically correct values
 //
 // Build / run (from new_code/build)
@@ -113,24 +112,20 @@ SC_MODULE(ArrayUnitTB) {
     sc_clock clk;
 
     // ── channels connected to DUT ports ───────────────────────────────────────
-    buffer<ArrayInstPtr_t>       inst_buf;       // → dut.inst_in
-    sc_buffer<DataPtr_t<float>>  in_buf;         // → dut.in_buf_in
-    sc_buffer<DataPtr_t<float>>  out_buf;        // ← dut.out_buf_out
-    sc_fifo<ReqPtr_t<float>>     dram_req_fifo;  // ← dut.dram_req_out  (TB reads)
-    sc_fifo<ReqPtr_t<float>>     dram_data_fifo; // → dut.dram_data_in  (TB feeds)
-    sc_fifo<DataPtr_t<float>>    kv_fifo;        // → dut.kv_buf_in     (TB feeds)
-    sc_signal<bool>              busy_sig;       // ← dut.array_busy
-    sc_signal<bool>              out_busy_sig;   // ← dut.array_out_busy
+    buffer<ArrayInstPtr_t>       inst_buf;        // → dut.inst_in
+    sc_buffer<DataPtr_t<float>>  in_buf;          // → dut.in_buf_in
+    sc_buffer<DataPtr_t<float>>  out_buf;         // ← dut.out_buf_out
+    sc_fifo<ReqPtr_t<float>>     dram_req_fifo;   // ← dut.dram_req_out  (TB reads)
+    sc_fifo<DataPtr_t<float>>    weight_buf_fifo; // → dut.weight_buf_in (TB feeds)
+    sc_signal<bool>              busy_sig;        // ← dut.array_busy
+    sc_signal<bool>              out_busy_sig;    // ← dut.array_out_busy
 
     // ── device under test ─────────────────────────────────────────────────────
     ArrayUnit<float> dut;
 
     // ── shared state between run_tests and dram_proxy ─────────────────────────
-    // Set by run_tests before injecting each instruction:
-    bool              use_kv_mode   = false;  // true → KV mode; dram_proxy skips data return
-    std::vector<float> dram_resp_data;        // weight data to feed back in non-KV modes
-    // Set by dram_proxy after consuming each DRAM request:
-    int               last_req_size = -1;
+    std::vector<float> dram_resp_data; // weight data to feed back via weight_buf_in
+    int                last_req_size = -1; // set by dram_proxy after consuming request
 
     // ─────────────────────────────────────────────────────────────────────────
     SC_HAS_PROCESS(ArrayUnitTB);
@@ -142,8 +137,7 @@ SC_MODULE(ArrayUnitTB) {
           in_buf("in_buf"),
           out_buf("out_buf"),
           dram_req_fifo("dram_req_fifo", 4),
-          dram_data_fifo("dram_data_fifo", 512),
-          kv_fifo("kv_fifo", 512),
+          weight_buf_fifo("weight_buf_fifo", 512),
           busy_sig("busy_sig"),
           out_busy_sig("out_busy_sig"),
           dut("dut")
@@ -154,8 +148,7 @@ SC_MODULE(ArrayUnitTB) {
         dut.in_buf_in(in_buf);
         dut.out_buf_out(out_buf);
         dut.dram_req_out(dram_req_fifo);
-        dut.dram_data_in(dram_data_fifo);
-        dut.kv_buf_in(kv_fifo);
+        dut.weight_buf_in(weight_buf_fifo);
         dut.array_busy(busy_sig);
         dut.array_out_busy(out_busy_sig);
 
@@ -164,30 +157,24 @@ SC_MODULE(ArrayUnitTB) {
     }
 
     // ── DRAM proxy ────────────────────────────────────────────────────────────
-    // Consumes every DRAM request the DUT sends.
-    // For non-KV modes it feeds the pre-loaded weight data back in BW-sized chunks.
-    // For KV modes it consumes the request without returning data (weight arrives
-    // via kv_fifo which was pre-loaded by run_tests).
+    // Consumes every DRAM request the DUT sends, then feeds weight data back
+    // as DataPtr_t chunks via weight_buf_fifo (always, regardless of mode).
     void dram_proxy() {
         while (true) {
             ReqPtr_t<float> req = dram_req_fifo.read();   // blocking read
             last_req_size = static_cast<int>(req->data.size());
 
-            if (!use_kv_mode) {
-                const int bw     = WEIGHT_BUF_BANDWIDTH;
-                int       total  = static_cast<int>(dram_resp_data.size());
-                int       offset = 0;
-                while (offset < total) {
-                    int end  = std::min(offset + bw, total);
-                    auto rsp = std::make_shared<Req_t<float>>();
-                    rsp->is_read = true;
-                    rsp->data    = { dram_resp_data.begin() + offset,
-                                     dram_resp_data.begin() + end };
-                    dram_data_fifo.write(rsp);
-                    offset = end;
-                }
+            const int bw    = WEIGHT_BUF_BANDWIDTH;
+            int       total = static_cast<int>(dram_resp_data.size());
+            int       offset = 0;
+            while (offset < total) {
+                int end   = std::min(offset + bw, total);
+                auto chunk = std::make_shared<Data_t<float>>();
+                chunk->value = { dram_resp_data.begin() + offset,
+                                 dram_resp_data.begin() + end };
+                weight_buf_fifo.write(chunk);
+                offset = end;
             }
-            // KV mode: request consumed, nothing fed to dram_data_fifo
         }
     }
 
@@ -206,8 +193,7 @@ SC_MODULE(ArrayUnitTB) {
                               ArrayInst_t::ArrayMode_t mode,
                               int row, int col,
                               const std::vector<float>& input,
-                              const std::vector<float>& weight_or_kv,
-                              bool is_kv) {
+                              const std::vector<float>& weight) {
         std::cout << "\n── " << label
                   << "  (row=" << row << ", col=" << col << ") ──\n";
 
@@ -216,25 +202,7 @@ SC_MODULE(ArrayUnitTB) {
         chk(!out_busy_sig.read(), "array_out_busy is LOW before instruction");
 
         // ── configure proxy ───────────────────────────────────────────────────
-        use_kv_mode    = is_kv;
-        dram_resp_data = is_kv ? std::vector<float>{} : weight_or_kv;
-
-        // ── pre-load KV FIFO when in KV mode ─────────────────────────────────
-        // Data is split into WEIGHT_BUF_BANDWIDTH-sized chunks matching how
-        // ArrayUnit reads them (one DataPtr_t per chunk).
-        if (is_kv) {
-            const int bw  = WEIGHT_BUF_BANDWIDTH;
-            int total     = static_cast<int>(weight_or_kv.size());
-            int offset    = 0;
-            while (offset < total) {
-                int end   = std::min(offset + bw, total);
-                auto chunk = std::make_shared<Data_t<float>>();
-                chunk->value = { weight_or_kv.begin() + offset,
-                                 weight_or_kv.begin() + end };
-                kv_fifo.write(chunk);
-                offset = end;
-            }
-        }
+        dram_resp_data = weight;
 
         // ── drive input buffer ────────────────────────────────────────────────
         auto in_ptr   = std::make_shared<Data_t<float>>();
@@ -291,7 +259,7 @@ SC_MODULE(ArrayUnitTB) {
             std::vector<float> W(R * C); std::iota(W.begin(), W.end(), 1.f);
             auto expected = ref_gemv(R, C, x, W);
 
-            auto out = run_one("IS (DRAM, single-chunk)", ArrayInst_t::IS, R, C, x, W, false);
+            auto out = run_one("IS (DRAM, single-chunk)", ArrayInst_t::IS, R, C, x, W);
             if (out) {
                 chk(static_cast<int>(out->value.size()) == C,
                     "Output length == col");
@@ -312,7 +280,7 @@ SC_MODULE(ArrayUnitTB) {
             std::vector<float> W(R * C); std::iota(W.begin(), W.end(), 1.f);
             auto expected = ref_gemv(R, C, x, W);
 
-            auto out = run_one("OS (DRAM, single-chunk)", ArrayInst_t::OS, R, C, x, W, false);
+            auto out = run_one("OS (DRAM, single-chunk)", ArrayInst_t::OS, R, C, x, W);
             if (out) {
                 chk(static_cast<int>(out->value.size()) == C,
                     "Output length == col");
@@ -337,7 +305,7 @@ SC_MODULE(ArrayUnitTB) {
             std::vector<float> K(NT * HD); std::iota(K.begin(), K.end(), 1.f);
             auto expected = ref_qk(HD, NT, Q, K);
 
-            auto out = run_one("QK (KV buffer)", ArrayInst_t::QK, HD, NT, Q, K, true);
+            auto out = run_one("QK (weight_buf_in)", ArrayInst_t::QK, HD, NT, Q, K);
             if (out) {
                 chk(static_cast<int>(out->value.size()) == NT,
                     "Output length == num_tokens");
@@ -361,7 +329,7 @@ SC_MODULE(ArrayUnitTB) {
             std::vector<float> V(NT * HD); std::iota(V.begin(), V.end(), 1.f);
             auto expected = ref_sv(NT, HD, P, V);
 
-            auto out = run_one("SV (KV buffer)", ArrayInst_t::SV, NT, HD, P, V, true);
+            auto out = run_one("SV (weight_buf_in)", ArrayInst_t::SV, NT, HD, P, V);
             if (out) {
                 chk(static_cast<int>(out->value.size()) == HD,
                     "Output length == head_dim");
@@ -383,7 +351,7 @@ SC_MODULE(ArrayUnitTB) {
             std::vector<float> W(R * C); std::iota(W.begin(), W.end(), 1.f);
             auto expected = ref_gemv(R, C, x, W);
 
-            auto out = run_one("IS (DRAM, multi-chunk)", ArrayInst_t::IS, R, C, x, W, false);
+            auto out = run_one("IS (DRAM, multi-chunk)", ArrayInst_t::IS, R, C, x, W);
             if (out) {
                 chk(static_cast<int>(out->value.size()) == C,
                     "Output length == col");
