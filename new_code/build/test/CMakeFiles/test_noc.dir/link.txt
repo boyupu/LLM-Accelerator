@@ -1,0 +1,1 @@
+/usr/bin/c++ -g -O0 -Wall -Wextra CMakeFiles/test_noc.dir/test_noc.cpp.o -o ../bin/test_noc  -Wl,-rpath,/home/nidhogg/systemc/lib ../NoC_sim/libnoc_sim_lib.a /home/nidhogg/systemc/lib/libsystemc.so 

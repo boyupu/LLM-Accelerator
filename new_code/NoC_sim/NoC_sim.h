@@ -1,0 +1,58 @@
+#ifndef LLM_SIM_NOC_SIM_H
+#define LLM_SIM_NOC_SIM_H
+
+#include <iostream>
+#include <utility>
+#include <vector>
+#include <algorithm>
+#include <memory>
+#include <map>
+#include <unordered_map>
+#include <unordered_set>
+#include <queue>
+#include <systemc.h>
+
+// #include "Router.h"
+#include "noc_param.h"
+#include "noc_utils.h"
+#include "NoCLat.h"
+#include "RouteAlgo.h"
+#include "buffer.h"
+#include "fifo.h"
+
+/*
+ * NoC Simulator for LLM workloads
+ * Features:
+ * - Adaptive routing with congestion awareness
+ * - SystemC-based cycle-accurate simulation
+ * - Configurable mesh topology
+ * - Performance statistics collection
+ * - Multiple routing algorithms (XY, Adaptive, Congestion-aware)
+ */
+
+
+template <typename T>
+class NoCSim : public sc_module {
+    public:
+        NoCSim(sc_module_name name);
+        // IO ports
+        sc_in_clk SC_NAMED(clk);
+        sc_vector<buffer_in<LLM_SIM_NOC::PacketPtr_t<T>>> in_ports;
+        sc_vector<fifo_out<LLM_SIM_NOC::PacketPtr_t<T>>> out_fifos;
+    
+    private:
+        std::shared_ptr<NoCLat> noc_lat;
+        std::shared_ptr<RouteAlgo> route_algo;
+        LLM_SIM_NOC::AllOutQ_t alloutq;
+        // busy state
+        bool send_busy[LLM_SIM_NOC::NODE_NUM] = {false};
+        bool recv_busy[LLM_SIM_NOC::NODE_NUM] = {false};
+        std::unordered_map<int, LLM_SIM_NOC::PacketPtr_t<T>> pending_packets;
+        std::unordered_map<int, LLM_SIM_NOC::TransState_t> trans_states;
+        // Buffers for each node
+        void run();
+        void check_alloutq(LLM_SIM_NOC::AllOutQ_t& alloutq);
+        void insert_alloutq(LLM_SIM_NOC::AllOutQ_t& alloutq, const LLM_SIM_NOC::PathUnion_t& pathunion);
+};
+
+#endif

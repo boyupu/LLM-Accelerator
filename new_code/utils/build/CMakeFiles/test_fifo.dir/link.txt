@@ -1,0 +1,1 @@
+/usr/bin/c++ CMakeFiles/test_fifo.dir/test_fifo.cpp.o -o test_fifo   -L/home/nidhogg/systemc/lib-linux64  -L/home/nidhogg/systemc/lib  -Wl,-rpath,/home/nidhogg/systemc/lib-linux64:/home/nidhogg/systemc/lib -lsystemc 

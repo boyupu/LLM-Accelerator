@@ -1,0 +1,113 @@
+# Comprehensive Test Configuration for NoCSim
+# This CMakeLists.txt builds a single comprehensive test executable
+
+# Use portable include paths relative to the build directory
+include_directories(
+    ${CMAKE_CURRENT_SOURCE_DIR}/../
+    ${CMAKE_CURRENT_SOURCE_DIR}/../NoC_sim
+    ${CMAKE_CURRENT_SOURCE_DIR}/../utils
+    ${CMAKE_CURRENT_SOURCE_DIR}/../buffer_shared_ptr
+    ${CMAKE_CURRENT_SOURCE_DIR}/../fifo_shared_ptr
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Core/VectorUnit
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Core/ArrayUnit
+)
+
+# Find pthread (required by SystemC on Linux)
+find_package(Threads REQUIRED)
+
+# Single comprehensive test executable for NoCSim (consolidates all test types)
+add_executable(test_noc test_noc.cpp)
+
+# Link all required libraries:
+# - noc_sim_lib: Contains NoCSim implementation
+# - utils_lib: Provides buffer and fifo utilities  
+# - SystemC: Core SystemC library
+# - Threads: Required by SystemC on Linux
+target_link_libraries(test_noc 
+    noc_sim_lib 
+    utils_lib 
+    ${SYSTEMC_LIBRARY}
+    Threads::Threads
+)
+
+# Essential compile definitions
+target_compile_definitions(test_noc PRIVATE
+    -DSYSTEMC_DISABLE_COPYRIGHT_MESSAGE
+    -DSC_INCLUDE_DYNAMIC_PROCESSES
+)
+
+# Output directory for the test executable
+set_target_properties(test_noc PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+
+# Vector unit test
+add_executable(test_vec test_vec.cpp)
+target_link_libraries(test_vec 
+    core_lib
+    utils_lib 
+    ${SYSTEMC_LIBRARY}
+    Threads::Threads
+)
+set_target_properties(test_vec PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+
+# Array unit test
+add_executable(test_array test_array.cpp)
+target_include_directories(test_array PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Core/ArrayUnit
+)
+target_link_libraries(test_array
+    core_lib
+    utils_lib
+    ${SYSTEMC_LIBRARY}
+    Threads::Threads
+)
+target_compile_definitions(test_array PRIVATE
+    SC_INCLUDE_DYNAMIC_PROCESSES
+)
+set_target_properties(test_array PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+
+
+# Custom targets to run different test suites
+add_custom_target(run_all_tests
+    COMMAND test_noc all
+    DEPENDS test_noc
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+    COMMENT "Running all NoCSim test suites..."
+)
+
+add_custom_target(run_basic_tests
+    COMMAND test_noc basic
+    DEPENDS test_noc
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+    COMMENT "Running basic NoCSim tests..."
+)
+
+add_custom_target(run_payload_tests
+    COMMAND test_noc payload
+    DEPENDS test_noc
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+    COMMENT "Running payload size tests..."
+)
+
+add_custom_target(run_float_tests
+    COMMAND test_noc float
+    DEPENDS test_noc
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+    COMMENT "Running float payload tests..."
+)
+
+add_custom_target(run_stress_tests
+    COMMAND test_noc stress
+    DEPENDS test_noc
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+    COMMENT "Running stress tests..."
+)
+
+# Print test configuration
+message(STATUS "Comprehensive NoCSim test will be built as ${CMAKE_BINARY_DIR}/bin/test_noc")
+message(STATUS "Available test suites: all, basic, payload, float, stress")

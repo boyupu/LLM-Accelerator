@@ -1,0 +1,2 @@
+/usr/bin/ar qc libnoc_sim_lib.a CMakeFiles/noc_sim_lib.dir/NoC_sim.cpp.o CMakeFiles/noc_sim_lib.dir/NoCLat.cpp.o CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o
+/usr/bin/ranlib libnoc_sim_lib.a

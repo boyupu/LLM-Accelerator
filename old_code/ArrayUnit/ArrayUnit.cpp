@@ -1,0 +1,743 @@
+#include "ArrayUnit.h"
+
+// Constructor implementation
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+Array<T, DRAM_ROWS, DRAM_COLS>::Array(sc_core::sc_module_name name,
+        const std::string &manifest_path,
+        const std::string &model_dir)
+      : sc_core::sc_module(name), clk("clk"),
+        Array_input_buffer("Array_input_buffer", 2048),
+        Array_K_buffer("Array_K_buffer", 2048),
+        Array_V_buffer("Array_V_buffer", 2048),
+        Array_output_buffer("Array_output_buffer", 2048),
+        Array_busy("Array_busy"), Array_done("Array_done"),
+        Array_start("Array_start"), Array_op("Array_op"),
+        Array_key("Array_key"), Array_row("Array_row"), Array_col("Array_col"),
+        token_pos("token_pos"), manifest_path_(manifest_path),
+        model_dir_(model_dir) {
+    SC_THREAD(run);
+    sensitive << clk.pos();
+    // dont_initialize();
+    bin_buf_.resize(8 * 1024 * 1024);
+    kv_buf_.resize(1 * 1024 * 1024); // 1MB for KV file stream buffer
+    // 讀 manifest（一次）
+    if (!load_manifest()) {
+      SC_REPORT_ERROR(this->name(), "Array: failed to load manifest");
+    }
+}
+
+
+
+
+
+
+// SliceKey operators implementation
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+bool Array<T, DRAM_ROWS, DRAM_COLS>::SliceKey::operator==(const SliceKey &o) const {
+    return layer == o.layer && slice == o.slice && weight == o.weight;
+}
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+std::size_t Array<T, DRAM_ROWS, DRAM_COLS>::SliceKeyHash::operator()(const SliceKey &k) const {
+    std::size_t h1 = std::hash<int>{}(k.layer);
+    std::size_t h2 = std::hash<int>{}(k.slice);
+    std::size_t h3 = std::hash<std::string>{}(k.weight);
+    return (h1 * 1315423911u) ^ (h2 * 2654435761u) ^ (h3 + 0x9e3779b97f4a7c15ULL);
+}
+
+// Helper methods implementation
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+std::string Array<T, DRAM_ROWS, DRAM_COLS>::layer_key_with_dot(int layer) {
+    std::ostringstream oss;
+    oss << "layers." << layer << ".";
+    return oss.str();
+}
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+std::string Array<T, DRAM_ROWS, DRAM_COLS>::layer_key_no_dot(int layer) {
+    std::ostringstream oss;
+    oss << "layers." << layer;
+    return oss.str();
+}
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+int Array<T, DRAM_ROWS, DRAM_COLS>::ceil_div_int(int a, int b) {
+    return (a + b - 1) / b;
+}
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+int Array<T, DRAM_ROWS, DRAM_COLS>::calc_latency_cycles(int row, int col) {
+    // latency = ceil(row/8) * ceil(col/8)
+    const int tr = ceil_div_int(row, 8);
+    const int tc = ceil_div_int(col, 8);
+    int lat = tr * tc;
+    if (lat < 1)
+      lat = 1; // 保底至少 1 cycle
+    return lat;
+}
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+void Array<T, DRAM_ROWS, DRAM_COLS>::commit_outputs_from_acc(int N) {
+    for (int j = 0; j < N; ++j) {
+      Array_output_buffer[(std::size_t)j].write((T)acc_[(std::size_t)j]);
+    }
+    for (int j = N; j < 2048; ++j) {
+      Array_output_buffer[(std::size_t)j].write((T)0);
+    }
+}
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+void Array<T, DRAM_ROWS, DRAM_COLS>::commit_zero_outputs() {
+    for (int j = 0; j < 2048; ++j) {
+      Array_output_buffer[(std::size_t)j].write((T)0);
+    }
+}
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+bool Array<T, DRAM_ROWS, DRAM_COLS>::load_manifest() {
+    std::ifstream f(manifest_path_);
+    if (!f.is_open()) {
+      std::ostringstream oss;
+      oss << "Array: cannot open manifest: " << manifest_path_;
+      SC_REPORT_ERROR(this->name(), oss.str().c_str());
+      return false;
+    }
+    try {
+      f >> manifest_;
+    } catch (const std::exception &e) {
+      std::ostringstream oss;
+      oss << "Array: manifest parse error: " << e.what();
+      SC_REPORT_ERROR(this->name(), oss.str().c_str());
+      return false;
+    }
+    return true;
+}
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+std::string Array<T, DRAM_ROWS, DRAM_COLS>::join_path(const std::string &dir, const std::string &file) {
+    if (!file.empty() && file[0] == '/')
+      return file; // absolute path
+    if (dir.empty())
+      return file;
+    if (!dir.empty() && dir.back() == '/')
+      return dir + file;
+    return dir + "/" + file;
+}
+
+// KV buffer layout methods
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+int Array<T, DRAM_ROWS, DRAM_COLS>::kv_local_idx(int kv_head) {
+    return (kv_head & 1);
+}
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+int Array<T, DRAM_ROWS, DRAM_COLS>::kv_buf_off(int layer, int kv_head) {
+    return 128 * layer + 64 * kv_local_idx(kv_head);
+}
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+bool Array<T, DRAM_ROWS, DRAM_COLS>::open_kv_bin_if_needed(const std::string &kv_file_rel) {
+    const std::string full = join_path(model_dir_, kv_file_rel);
+
+    if (kv_fin_.is_open() && full == cur_kv_path_)
+      return true;
+
+    if (kv_fin_.is_open())
+      kv_fin_.close();
+    kv_fin_.clear();
+
+    // setbuf before open
+    if (!kv_buf_.empty()) {
+      kv_fin_.rdbuf()->pubsetbuf(kv_buf_.data(),
+                                 (std::streamsize)kv_buf_.size());
+    }
+
+    kv_fin_.open(full, std::ios::in | std::ios::binary);
+    if (!kv_fin_.is_open()) {
+      return false; // caller will try other candidates
+    }
+
+    cur_kv_path_ = full;
+    return true;
+}
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+bool Array<T, DRAM_ROWS, DRAM_COLS>::read_kv_vec_fp32(bool is_k, int layer, int kv_head, int token_pos_1b,
+                        std::array<float, 64> &out) {
+    // ✅ KV 檔案規格就是 1..MAX_SEQ
+    if (token_pos_1b < 1 || token_pos_1b > kvfile::MAX_SEQ) {
+      SC_REPORT_ERROR(this->name(),
+                      "Array: token_pos out of range for KV read");
+      return false;
+    }
+    if (layer < 0 || layer >= kvfile::NUM_LAYERS) {
+      SC_REPORT_ERROR(this->name(), "Array: layer out of range for KV read");
+      return false;
+    }
+    if (kv_head < 0 || kv_head >= kvfile::NUM_HEADS) {
+      SC_REPORT_ERROR(this->name(), "Array: kv_head out of range for KV read");
+      return false;
+    }
+
+    const std::string rel = kvfile::make_relpath(is_k, layer);
+    if (!open_kv_bin_if_needed(rel)) {
+      std::ostringstream oss;
+      oss << "Array: cannot open KV file: " << join_path(model_dir_, rel);
+      SC_REPORT_ERROR(this->name(), oss.str().c_str());
+      return false;
+    }
+
+    const std::uint64_t byte_off =
+        kvfile::byte_offset_vec(token_pos_1b, kv_head);
+
+    // ✅ 必修：擋住 mem_types.h 回傳的 sentinel
+    if (byte_off == std::numeric_limits<std::uint64_t>::max()) {
+      SC_REPORT_ERROR(this->name(), "Array: KV byte_offset_vec failed");
+      return false;
+    }
+
+    // ✅ 額外保險：避免 seek/read 超出 KV 檔案規格容量
+    const std::uint64_t bytes =
+        (std::uint64_t)kvfile::HEAD_DIM * kvfile::ELEM_BYTES;
+    if (byte_off + bytes > kvfile::FILE_BYTES) {
+      SC_REPORT_ERROR(this->name(), "Array: KV read range exceeds FILE_BYTES");
+      return false;
+    }
+
+    kv_fin_.clear();
+    kv_fin_.seekg((std::streamoff)byte_off, std::ios::beg);
+    if (!kv_fin_) {
+      SC_REPORT_ERROR(this->name(), "Array: KV seekg failed");
+      return false;
+    }
+
+    kv_fin_.read(reinterpret_cast<char *>(out.data()), (std::streamsize)bytes);
+    if (!kv_fin_) {
+      SC_REPORT_ERROR(this->name(), "Array: KV read failed");
+      return false;
+    }
+    return true;
+}
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+bool Array<T, DRAM_ROWS, DRAM_COLS>::open_bin_if_needed(const std::string &bin_file) {
+    const std::string full = join_path(model_dir_, bin_file);
+    if (bin_fin_.is_open() && full == cur_bin_path_)
+      return true;
+
+    if (bin_fin_.is_open())
+      bin_fin_.close();
+    bin_fin_.clear();
+
+    // 先 setbuf（在 open 之前）
+    bin_fin_.rdbuf()->pubsetbuf(bin_buf_.data(),
+                                (std::streamsize)bin_buf_.size());
+
+    bin_fin_.open(full, std::ios::in | std::ios::binary);
+    cur_bin_path_ = full;
+
+    if (!bin_fin_.is_open()) {
+      std::ostringstream oss;
+      oss << "Array: cannot open bin_file: " << full;
+      SC_REPORT_ERROR(this->name(), oss.str().c_str());
+      return false;
+    }
+    return true;
+}
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+bool Array<T, DRAM_ROWS, DRAM_COLS>::query_slice_info(int layer, const std::string &weight_name,
+                        int slice_idx, SliceInfo &out) {
+    SliceKey sk{layer, weight_name, slice_idx};
+    auto it = slice_cache_.find(sk);
+    if (it != slice_cache_.end()) {
+      out = it->second;
+      return true;
+    }
+
+    json *layer_obj = nullptr;
+    const std::string k1 = layer_key_with_dot(layer);
+    const std::string k2 = layer_key_no_dot(layer);
+
+    if (manifest_.contains(k1))
+      layer_obj = &manifest_[k1];
+    else if (manifest_.contains(k2))
+      layer_obj = &manifest_[k2];
+
+    if (!layer_obj) {
+      std::ostringstream oss;
+      oss << "Array: manifest missing layer key: " << k1 << " / " << k2;
+      SC_REPORT_ERROR(this->name(), oss.str().c_str());
+      return false;
+    }
+
+    if (!layer_obj->contains(weight_name)) {
+      std::ostringstream oss;
+      oss << "Array: manifest missing weight_name: " << weight_name
+          << " under layer=" << layer;
+      SC_REPORT_ERROR(this->name(), oss.str().c_str());
+      return false;
+    }
+
+    const std::string sidx = std::to_string(slice_idx);
+    json &wobj = (*layer_obj)[weight_name];
+    if (!wobj.contains(sidx)) {
+      std::ostringstream oss;
+      oss << "Array: manifest missing slice_idx=" << sidx
+          << " for weight_name=" << weight_name << " layer=" << layer;
+      SC_REPORT_ERROR(this->name(), oss.str().c_str());
+      return false;
+    }
+
+    json &entry = wobj[sidx];
+
+    SliceInfo info{};
+    try {
+      info.bin_file = entry.at("bin_file").get<std::string>();
+      info.bin_offset_bytes = entry.at("bin_offset_bytes").get<std::uint64_t>();
+      info.bin_size_bytes = entry.at("bin_size_bytes").get<std::uint64_t>();
+
+      auto shape = entry.at("slice_shape");
+      info.rows = shape.at(0).get<int>();
+      info.cols = shape.at(1).get<int>();
+    } catch (const std::exception &e) {
+      std::ostringstream oss;
+      oss << "Array: manifest entry parse error: " << e.what()
+          << " (layer=" << layer << ", weight=" << weight_name
+          << ", slice=" << slice_idx << ")";
+      SC_REPORT_ERROR(this->name(), oss.str().c_str());
+      return false;
+    }
+
+    slice_cache_.emplace(sk, info);
+    out = info;
+    return true;
+}
+
+
+
+
+
+
+
+
+
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+bool Array<T, DRAM_ROWS, DRAM_COLS>::read_weight_row_fp32_lenN(const SliceInfo &si, int r, int ncols,
+                                 std::vector<float> &wrow) {
+    constexpr std::uint64_t EBYTES = 4; // FP32
+
+    if (si.rows <= 0 || si.cols <= 0) {
+      SC_REPORT_ERROR(this->name(), "Array: invalid slice shape");
+      return false;
+    }
+    if (r < 0 || r >= si.rows) {
+      SC_REPORT_ERROR(this->name(), "Array: weight row out of range");
+      return false;
+    }
+    if (ncols < 0 || ncols > si.cols) {
+      SC_REPORT_ERROR(this->name(), "Array: ncols out of range");
+      return false;
+    }
+
+    if (!open_bin_if_needed(si.bin_file))
+      return false;
+
+    // row-major flatten: idx = r*si.cols + c
+    const std::uint64_t elem_index =
+        (std::uint64_t)r * (std::uint64_t)si.cols; // c=0
+    const std::uint64_t byte_off = si.bin_offset_bytes + elem_index * EBYTES;
+
+    wrow.resize((std::size_t)ncols);
+    bin_fin_.clear();
+    bin_fin_.seekg((std::streamoff)byte_off, std::ios::beg);
+    if (!bin_fin_) {
+      SC_REPORT_ERROR(this->name(), "Array: bin seekg failed");
+      return false;
+    }
+
+    // 先做 slice-range 檢查，再讀（避免跨 slice 邏輯錯）
+    const std::uint64_t end_off = byte_off + (std::uint64_t)ncols * EBYTES;
+    const std::uint64_t limit = si.bin_offset_bytes + si.bin_size_bytes;
+    if (end_off > limit) {
+      SC_REPORT_ERROR(this->name(),
+                      "Array: row read exceeds bin_size_bytes slice range");
+      return false;
+    }
+    bin_fin_.read(reinterpret_cast<char *>(wrow.data()),
+                  (std::streamsize)ncols * (std::streamsize)EBYTES);
+
+    if (!bin_fin_) {
+      SC_REPORT_ERROR(this->name(), "Array: bin read failed");
+      return false;
+    }
+
+    return true;
+}
+
+
+
+
+
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+bool Array<T, DRAM_ROWS, DRAM_COLS>::read_weight_matrix_fp32_contig(const SliceInfo &si, int K, int N,
+                                      std::vector<float> &W_out) {
+    constexpr std::uint64_t EBYTES = 4; // FP32
+
+    if (K <= 0 || N <= 0) {
+      SC_REPORT_ERROR(this->name(), "Array: K/N must be >= 1");
+      return false;
+    }
+    if (si.rows <= 0 || si.cols <= 0) {
+      SC_REPORT_ERROR(this->name(), "Array: invalid slice shape");
+      return false;
+    }
+
+    // 你本來就要求 shape match，所以這裡也保險檢查一次
+    if (si.rows != K || si.cols != N) {
+      SC_REPORT_ERROR(this->name(),
+                      "Array: read_weight_matrix called with shape mismatch");
+      return false;
+    }
+
+    if (!open_bin_if_needed(si.bin_file))
+      return false;
+
+    const std::uint64_t byte_off = si.bin_offset_bytes;
+    const std::uint64_t need_bytes =
+        (std::uint64_t)K * (std::uint64_t)N * EBYTES;
+    const std::uint64_t limit = si.bin_offset_bytes + si.bin_size_bytes;
+
+    // 先做 slice-range 檢查
+    if (byte_off + need_bytes > limit) {
+      SC_REPORT_ERROR(this->name(),
+                      "Array: matrix read exceeds bin_size_bytes slice range");
+      return false;
+    }
+
+    W_out.resize((std::size_t)K * (std::size_t)N);
+
+    bin_fin_.clear();
+    bin_fin_.seekg((std::streamoff)byte_off, std::ios::beg);
+    if (!bin_fin_) {
+      SC_REPORT_ERROR(this->name(), "Array: bin seekg failed");
+      return false;
+    }
+
+    bin_fin_.read(reinterpret_cast<char *>(W_out.data()),
+                  (std::streamsize)need_bytes);
+    if (!bin_fin_) {
+      SC_REPORT_ERROR(this->name(), "Array: bin read failed");
+      return false;
+    }
+    return true;
+}
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+void Array<T, DRAM_ROWS, DRAM_COLS>::exec_is_os_full_gemm(const ArrayKey &k, int K, int N) {
+    const int layer = (int)k.layer.to_uint();
+    const int slice_idx = (int)k.slice_idx.to_uint();
+    const std::string wname = k.get_weight_name();
+
+    // 0) K/N 合法（修正：要 1..2048）
+    if (K <= 0 || K > 2048 || N <= 0 || N > 2048) {
+      SC_REPORT_ERROR(this->name(), "Array: K/N must be within 1..2048");
+      return;
+    }
+
+    // 1) 查 slice
+    SliceInfo si{};
+    if (!query_slice_info(layer, wname, slice_idx, si)) {
+      SC_REPORT_ERROR(this->name(), "Array: query_slice_info failed");
+      return;
+    }
+
+    // 2) shape mismatch（你要的）
+    if (si.rows != K || si.cols != N) {
+      std::ostringstream oss;
+      oss << "Array: shape mismatch for IS/OS. "
+          << "manifest slice_shape=(" << si.rows << "," << si.cols << ") "
+          << "but Array_row/Array_col(K,N)=(" << K << "," << N << "). "
+          << "key(layer=" << layer << ", weight=" << wname
+          << ", slice=" << slice_idx << ")";
+      SC_REPORT_ERROR(this->name(), oss.str().c_str());
+      return;
+    }
+
+    // 3) slice 大小足夠容納 rows*cols*4
+    constexpr std::uint64_t EBYTES = 4;
+    const std::uint64_t need_bytes =
+        (std::uint64_t)si.rows * (std::uint64_t)si.cols * EBYTES;
+    if (si.bin_size_bytes < need_bytes) {
+      std::ostringstream oss;
+      oss << "Array: bin_size_bytes too small. "
+          << "need >= " << need_bytes << " but got " << si.bin_size_bytes
+          << " (rows=" << si.rows << ", cols=" << si.cols << ")";
+      SC_REPORT_ERROR(this->name(), oss.str().c_str());
+      return;
+    }
+
+    // 4) 清 accumulator（只清 0..N-1 即可）
+    std::fill(acc_.begin(), acc_.begin() + N, 0.0f);
+
+    // 5) 讀 input x[0..K-1]（不需要存 double vector，直接讀進來用）
+    std::vector<float> x((std::size_t)K, 0.0f);
+    for (int i = 0; i < K; ++i) {
+      x[(std::size_t)i] = (float)Array_input_buffer[(std::size_t)i].read();
+    }
+
+    // 6) 讀權重（你的 cache 邏輯保留）
+    SliceKey cur_key{layer, wname, slice_idx};
+    if (!(cur_key == last_wkey_) || !wmat_valid_) {
+      if (!read_weight_matrix_fp32_contig(si, K, N, wmat_))
+        return;
+      last_wkey_ = cur_key;
+      wmat_valid_ = true;
+    }
+
+    // 7) GEMM: acc[j] += x[i] * W[i*N + j]  （全程 float，不在內圈 cast）
+    for (int i = 0; i < K; ++i) {
+      const float xi = x[(std::size_t)i];
+      const std::size_t base = (std::size_t)i * (std::size_t)N;
+      const float *wrow = wmat_.data() + base;
+      for (int j = 0; j < N; ++j) {
+        acc_[(std::size_t)j] += xi * wrow[(std::size_t)j];
+      }
+    }
+}
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+void Array<T, DRAM_ROWS, DRAM_COLS>::exec_qk_kv(const ArrayKey &k, int tp) {
+    const int layer = (int)k.layer.to_uint();
+    const int kv_head = (int)k.head.to_uint();
+
+    // ✅ tp 應該跟 KV 檔案規格一致
+    if (tp <= 0 || tp > kvfile::MAX_SEQ) {
+      SC_REPORT_ERROR(this->name(),
+                      "Array QK: tp out of range (1..KV_MAX_SEQ)");
+      std::fill(acc_.begin(), acc_.end(), 0.0f);
+      return;
+    }
+
+    const bool odd = (tp & 1);
+
+    std::fill(acc_.begin(), acc_.begin() + tp, 0.0f);
+
+    float q[64];
+    for (int i = 0; i < 64; ++i) {
+      q[i] = (float)Array_input_buffer[(std::size_t)i].read();
+    }
+
+    std::array<float, 64> kvec{};
+
+    for (int t = 1; t <= tp; ++t) { // 1-based token_pos
+      if (odd && t == tp) {
+        const int off = kv_buf_off(layer, kv_head);
+        if (off < 0 || off + 63 >= 2048) {
+          SC_REPORT_ERROR(this->name(), "Array QK: BUF_K offset out of range");
+          acc_[(std::size_t)(t - 1)] = 0.0f;
+          continue;
+        }
+        for (int i = 0; i < 64; ++i) {
+          kvec[(std::size_t)i] =
+              (float)Array_K_buffer[(std::size_t)(off + i)].read();
+        }
+      } else {
+        if (!read_kv_vec_fp32(true, layer, kv_head, t, kvec)) {
+          acc_[(std::size_t)(t - 1)] = 0.0f;
+          continue;
+        }
+      }
+
+      float sum = 0.0f;
+      for (int i = 0; i < 64; ++i)
+        sum += q[i] * kvec[(std::size_t)i];
+      acc_[(std::size_t)(t - 1)] = sum;
+    }
+}
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+void Array<T, DRAM_ROWS, DRAM_COLS>::exec_pv_kv(const ArrayKey &k, int tp) {
+    const int layer = (int)k.layer.to_uint();
+    const int kv_head = (int)k.head.to_uint();
+
+    if (tp <= 0 || tp > kvfile::MAX_SEQ) {
+      SC_REPORT_ERROR(this->name(),
+                      "Array PV: tp out of range (1..KV_MAX_SEQ)");
+      std::fill(acc_.begin(), acc_.end(), 0.0f);
+      return;
+    }
+
+    const bool odd = (tp & 1);
+
+    std::fill(acc_.begin(), acc_.begin() + 64, 0.0f);
+
+    std::vector<float> p((std::size_t)tp, 0.0f);
+    for (int t = 0; t < tp; ++t) {
+      p[(std::size_t)t] = (float)Array_input_buffer[(std::size_t)t].read();
+    }
+
+    std::array<float, 64> vvec{};
+
+    for (int t = 1; t <= tp; ++t) {
+      if (odd && t == tp) {
+        const int off = kv_buf_off(layer, kv_head);
+        if (off < 0 || off + 63 >= 2048) {
+          SC_REPORT_ERROR(this->name(), "Array PV: BUF_V offset out of range");
+          continue;
+        }
+        for (int j = 0; j < 64; ++j) {
+          vvec[(std::size_t)j] =
+              (float)Array_V_buffer[(std::size_t)(off + j)].read();
+        }
+      } else {
+        if (!read_kv_vec_fp32(false, layer, kv_head, t, vvec)) {
+          continue;
+        }
+      }
+
+      const float pt = p[(std::size_t)(t - 1)];
+      for (int j = 0; j < 64; ++j) {
+        acc_[(std::size_t)j] += pt * vvec[(std::size_t)j];
+      }
+    }
+}
+
+template <typename T, int DRAM_ROWS, int DRAM_COLS>
+void Array<T, DRAM_ROWS, DRAM_COLS>::run() {
+    Array_busy.write(false);
+    Array_done.write(false);
+
+    bool busy_state = false;
+    bool prev_start = false;
+
+    while (true) {
+      wait(); // clk posedge
+
+      // done 預設每個 posedge 都清掉 => 保證 done one-pulse
+      Array_done.write(false);
+
+      const bool s = Array_start.read();
+      const bool start_pulse = (s && !prev_start);
+      prev_start = s;
+
+      // idle 狀態才接受 start
+      if (!start_pulse || busy_state) {
+        if (start_pulse && busy_state) {
+          SC_REPORT_WARNING(this->name(),
+                            "Array: start received while busy; ignored");
+        }
+        continue;
+      }
+
+      // ===== 接受 start：busy 立刻拉高 =====
+      busy_state = true;
+      Array_busy.write(true);
+
+      const std::uint32_t op = Array_op.read().to_uint();
+      const ArrayKey k = Array_key.read();
+
+      int K = Array_row.read();
+      int N = Array_col.read();
+
+      // 基本防呆
+      if (K <= 0 || N <= 0) {
+        SC_REPORT_ERROR(this->name(), "Array: Array_row/Array_col must be > 0");
+        std::fill(acc_.begin(), acc_.end(), 0.0f);
+        // latency 還是走 1 cycle 保底
+        K = std::max(K, 1);
+        N = std::max(N, 1);
+      }
+
+      const int latency = calc_latency_cycles(K, N);
+
+      if (op == 0 || op == 1) {
+        {
+          std::ostringstream oss;
+          oss << sc_core::sc_time_stamp() << " [Array] "
+              << (op == 0 ? "IS" : "OS") << " key=" << k
+              << " start, latency=" << latency << " (K=" << K << ", N=" << N
+              << ")";
+          SC_REPORT_INFO(this->name(), oss.str().c_str());
+        }
+
+        exec_is_os_full_gemm(k, K, N); // ★只填 acc_，不要提前寫 output
+
+      } else if (op == 2) {
+        // QK: expect row=64 col=tp
+        if (K != 64) {
+          SC_REPORT_ERROR(this->name(), "Array QK: expect row=64");
+        }
+        // 在 run() 裡 QK/PV 時加：
+        int tp_port = token_pos.read();
+        if (tp_port >= 1) {
+          int tp_shape = (op == 2) ? N : K;
+          if (tp_port != tp_shape) {
+            SC_REPORT_WARNING(
+                name(), "Array: token_pos port != tp inferred from shape");
+          }
+        }
+        if (N > kvfile::MAX_SEQ) {
+          SC_REPORT_ERROR(this->name(),
+                          "Array QK: tp(shape=N) exceeds KV_MAX_SEQ");
+        }
+        exec_qk_kv(k, /*tp=*/N);
+
+      } else if (op == 3) {
+        // PV: expect row=tp col=64
+        if (N != 64) {
+          SC_REPORT_ERROR(this->name(), "Array PV: expect col=64");
+        }
+        // 在 run() 裡 QK/PV 時加：
+        int tp_port = token_pos.read();
+        if (tp_port >= 1) {
+          int tp_shape = (op == 2) ? N : K;
+          if (tp_port != tp_shape) {
+            SC_REPORT_WARNING(
+                name(), "Array: token_pos port != tp inferred from shape");
+          }
+        }
+        if (K > kvfile::MAX_SEQ) {
+          SC_REPORT_ERROR(this->name(),
+                          "Array PV: tp(shape=K) exceeds KV_MAX_SEQ");
+        }
+        exec_pv_kv(k, /*tp=*/K);
+
+      } else {
+        SC_REPORT_ERROR(this->name(), "Array: unknown Array_op, output zeros");
+        std::fill(acc_.begin(), acc_.end(), 0.0f);
+      }
+
+      // ===== busy 維持 latency cycles =====
+      for (int c = 0; c < latency; ++c) {
+        wait();
+      }
+
+      // ===== commit output（依 op 決定 commit 長度）=====
+      if (op == 0 || op == 1) {
+        commit_outputs_from_acc(N); // IS/OS: out length = N
+      } else if (op == 2) {
+        commit_outputs_from_acc(N); // QK: out length = token_pos (=N)
+      } else if (op == 3) {
+        commit_outputs_from_acc(64); // PV: out length = 64
+      } else {
+        commit_zero_outputs();
+      }
+      // ✅ 重要：在結束 op 時重新取樣 start，讓 edge detector re-arm
+      prev_start = Array_start.read();
+      Array_busy.write(false);
+      busy_state = false;
+      Array_done.write(true); // done 拉高 1 cycle
+
+      // 下一個 posedge 會在迴圈開頭自動清掉 done
+    }
+}
+
+// Explicit template instantiations for common types
+// Add the specific template types you will use in your project
+template class Array<float, 128, 128>;
+template class Array<double, 128, 128>;
+template class Array<int32_t, 128, 128>;
+// Add more instantiations as needed for your specific DRAM_ROWS and DRAM_COLS values

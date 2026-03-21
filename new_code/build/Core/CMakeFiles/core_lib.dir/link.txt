@@ -1,0 +1,2 @@
+/usr/bin/ar qc libcore_lib.a CMakeFiles/core_lib.dir/VectorUnit/VectorOp.cpp.o CMakeFiles/core_lib.dir/ArrayUnit/ArrayOp.cpp.o CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.o
+/usr/bin/ranlib libcore_lib.a
