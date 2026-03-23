@@ -99,6 +99,13 @@ template <typename T>
         Data_t<T>& data_;
     };
 
-}
+    // ── sc_trace no-op: placed in LLM_SIM_DATA so ADL finds it when
+    // sc_in/sc_out<DataPtr_t<T>> is instantiated (two-phase lookup, phase 2).
+    template <typename T>
+    inline void sc_trace(sc_core::sc_trace_file*,
+                         const DataPtr_t<T>&,
+                         const std::string&) {}
+
+} // namespace LLM_SIM_DATA
 
 #endif

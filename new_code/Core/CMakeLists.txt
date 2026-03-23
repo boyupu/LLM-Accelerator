@@ -14,6 +14,7 @@ include_directories(
 # so they are compiled into the library directly.
 set(CORE_SOURCES
     VectorUnit/VectorOp.cpp
+    VectorUnit/VectorUnit.cpp
     ArrayUnit/ArrayOp.cpp
     ArrayUnit/ArrayUnit.cpp
 )
@@ -25,6 +26,7 @@ add_library(core_lib ${CORE_SOURCES})
 target_include_directories(core_lib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/ArrayUnit
+    ${CMAKE_CURRENT_SOURCE_DIR}/VectorUnit
 )
 
 message(STATUS "Core library 'core_lib' created.")

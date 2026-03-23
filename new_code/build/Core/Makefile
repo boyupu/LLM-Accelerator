@@ -247,6 +247,30 @@ VectorUnit/VectorOp.cpp.s:
 	cd /home/nidhogg/CBI/new_code/build && $(MAKE) $(MAKESILENT) -f Core/CMakeFiles/core_lib.dir/build.make Core/CMakeFiles/core_lib.dir/VectorUnit/VectorOp.cpp.s
 .PHONY : VectorUnit/VectorOp.cpp.s
 
+VectorUnit/VectorUnit.o: VectorUnit/VectorUnit.cpp.o
+.PHONY : VectorUnit/VectorUnit.o
+
+# target to build an object file
+VectorUnit/VectorUnit.cpp.o:
+	cd /home/nidhogg/CBI/new_code/build && $(MAKE) $(MAKESILENT) -f Core/CMakeFiles/core_lib.dir/build.make Core/CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.o
+.PHONY : VectorUnit/VectorUnit.cpp.o
+
+VectorUnit/VectorUnit.i: VectorUnit/VectorUnit.cpp.i
+.PHONY : VectorUnit/VectorUnit.i
+
+# target to preprocess a source file
+VectorUnit/VectorUnit.cpp.i:
+	cd /home/nidhogg/CBI/new_code/build && $(MAKE) $(MAKESILENT) -f Core/CMakeFiles/core_lib.dir/build.make Core/CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.i
+.PHONY : VectorUnit/VectorUnit.cpp.i
+
+VectorUnit/VectorUnit.s: VectorUnit/VectorUnit.cpp.s
+.PHONY : VectorUnit/VectorUnit.s
+
+# target to generate assembly for a file
+VectorUnit/VectorUnit.cpp.s:
+	cd /home/nidhogg/CBI/new_code/build && $(MAKE) $(MAKESILENT) -f Core/CMakeFiles/core_lib.dir/build.make Core/CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.s
+.PHONY : VectorUnit/VectorUnit.cpp.s
+
 # Help Target
 help:
 	@echo "The following are some of the valid targets for this Makefile:"
@@ -269,6 +293,9 @@ help:
 	@echo "... VectorUnit/VectorOp.o"
 	@echo "... VectorUnit/VectorOp.i"
 	@echo "... VectorUnit/VectorOp.s"
+	@echo "... VectorUnit/VectorUnit.o"
+	@echo "... VectorUnit/VectorUnit.i"
+	@echo "... VectorUnit/VectorUnit.s"
 .PHONY : help
 
 

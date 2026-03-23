@@ -83,10 +83,24 @@ Core/CMakeFiles/core_lib.dir/VectorUnit/VectorOp.cpp.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling CXX source to assembly CMakeFiles/core_lib.dir/VectorUnit/VectorOp.cpp.s"
 	cd /home/nidhogg/CBI/new_code/build/Core && /usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S /home/nidhogg/CBI/new_code/Core/VectorUnit/VectorOp.cpp -o CMakeFiles/core_lib.dir/VectorUnit/VectorOp.cpp.s
 
+Core/CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.o: Core/CMakeFiles/core_lib.dir/flags.make
+Core/CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.o: /home/nidhogg/CBI/new_code/Core/VectorUnit/VectorUnit.cpp
+Core/CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.o: Core/CMakeFiles/core_lib.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/home/nidhogg/CBI/new_code/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_2) "Building CXX object Core/CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.o"
+	cd /home/nidhogg/CBI/new_code/build/Core && /usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT Core/CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.o -MF CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.o.d -o CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.o -c /home/nidhogg/CBI/new_code/Core/VectorUnit/VectorUnit.cpp
+
+Core/CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing CXX source to CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.i"
+	cd /home/nidhogg/CBI/new_code/build/Core && /usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -E /home/nidhogg/CBI/new_code/Core/VectorUnit/VectorUnit.cpp > CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.i
+
+Core/CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling CXX source to assembly CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.s"
+	cd /home/nidhogg/CBI/new_code/build/Core && /usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S /home/nidhogg/CBI/new_code/Core/VectorUnit/VectorUnit.cpp -o CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.s
+
 Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayOp.cpp.o: Core/CMakeFiles/core_lib.dir/flags.make
 Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayOp.cpp.o: /home/nidhogg/CBI/new_code/Core/ArrayUnit/ArrayOp.cpp
 Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayOp.cpp.o: Core/CMakeFiles/core_lib.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/home/nidhogg/CBI/new_code/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_2) "Building CXX object Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayOp.cpp.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/home/nidhogg/CBI/new_code/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_3) "Building CXX object Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayOp.cpp.o"
 	cd /home/nidhogg/CBI/new_code/build/Core && /usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayOp.cpp.o -MF CMakeFiles/core_lib.dir/ArrayUnit/ArrayOp.cpp.o.d -o CMakeFiles/core_lib.dir/ArrayUnit/ArrayOp.cpp.o -c /home/nidhogg/CBI/new_code/Core/ArrayUnit/ArrayOp.cpp
 
 Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayOp.cpp.i: cmake_force
@@ -100,7 +114,7 @@ Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayOp.cpp.s: cmake_force
 Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.o: Core/CMakeFiles/core_lib.dir/flags.make
 Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.o: /home/nidhogg/CBI/new_code/Core/ArrayUnit/ArrayUnit.cpp
 Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.o: Core/CMakeFiles/core_lib.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/home/nidhogg/CBI/new_code/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_3) "Building CXX object Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/home/nidhogg/CBI/new_code/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_4) "Building CXX object Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.o"
 	cd /home/nidhogg/CBI/new_code/build/Core && /usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.o -MF CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.o.d -o CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.o -c /home/nidhogg/CBI/new_code/Core/ArrayUnit/ArrayUnit.cpp
 
 Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.i: cmake_force
@@ -114,6 +128,7 @@ Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.s: cmake_force
 # Object files for target core_lib
 core_lib_OBJECTS = \
 "CMakeFiles/core_lib.dir/VectorUnit/VectorOp.cpp.o" \
+"CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.o" \
 "CMakeFiles/core_lib.dir/ArrayUnit/ArrayOp.cpp.o" \
 "CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.o"
 
@@ -121,11 +136,12 @@ core_lib_OBJECTS = \
 core_lib_EXTERNAL_OBJECTS =
 
 Core/libcore_lib.a: Core/CMakeFiles/core_lib.dir/VectorUnit/VectorOp.cpp.o
+Core/libcore_lib.a: Core/CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.o
 Core/libcore_lib.a: Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayOp.cpp.o
 Core/libcore_lib.a: Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.o
 Core/libcore_lib.a: Core/CMakeFiles/core_lib.dir/build.make
 Core/libcore_lib.a: Core/CMakeFiles/core_lib.dir/link.txt
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/home/nidhogg/CBI/new_code/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_4) "Linking CXX static library libcore_lib.a"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/home/nidhogg/CBI/new_code/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_5) "Linking CXX static library libcore_lib.a"
 	cd /home/nidhogg/CBI/new_code/build/Core && $(CMAKE_COMMAND) -P CMakeFiles/core_lib.dir/cmake_clean_target.cmake
 	cd /home/nidhogg/CBI/new_code/build/Core && $(CMAKE_COMMAND) -E cmake_link_script CMakeFiles/core_lib.dir/link.txt --verbose=$(VERBOSE)
 

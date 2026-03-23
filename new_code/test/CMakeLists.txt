@@ -43,11 +43,14 @@ set_target_properties(test_noc PROPERTIES
 
 # Vector unit test
 add_executable(test_vec test_vec.cpp)
-target_link_libraries(test_vec 
+target_link_libraries(test_vec
     core_lib
-    utils_lib 
+    utils_lib
     ${SYSTEMC_LIBRARY}
     Threads::Threads
+)
+target_compile_definitions(test_vec PRIVATE
+    SC_INCLUDE_DYNAMIC_PROCESSES
 )
 set_target_properties(test_vec PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin

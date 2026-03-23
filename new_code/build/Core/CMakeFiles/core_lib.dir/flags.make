@@ -4,7 +4,7 @@
 # compile CXX with /usr/bin/c++
 CXX_DEFINES = 
 
-CXX_INCLUDES = -I/home/nidhogg/CBI/new_code -I/home/nidhogg/systemc/include -I/home/nidhogg/CBI/new_code/utils -I/home/nidhogg/CBI/new_code/Core -I/home/nidhogg/CBI/new_code/Core/ArrayUnit
+CXX_INCLUDES = -I/home/nidhogg/CBI/new_code -I/home/nidhogg/systemc/include -I/home/nidhogg/CBI/new_code/utils -I/home/nidhogg/CBI/new_code/Core -I/home/nidhogg/CBI/new_code/Core/ArrayUnit -I/home/nidhogg/CBI/new_code/Core/VectorUnit
 
 CXX_FLAGS = -g -O0 -Wall -Wextra -std=gnu++17
 
