@@ -1,25 +1,142 @@
 #ifndef LLM_SIM_BUFFADDR_H
 #define LLM_SIM_BUFFADDR_H
 
+#include <memory>
+#include <string>
+#include <systemc.h>
+
 namespace LLM_SIM_BUF {
+    enum ModuleType_t {
+        ARRAY, VECTOR, DMA, DRAM, NOC, NUM_MODULES
+    };
+
     class BaseAddr_t {
         public:
             virtual ~BaseAddr_t() = default;
-            virtual bool overlaps(const BaseAddr_t& other) const = 0;
+            virtual ModuleType_t getModuleType() const = 0;
     };
     using BaseAddrPtr_t = std::shared_ptr<BaseAddr_t>;
 
+
+
     class ArrayAddr_t : public BaseAddr_t {
         public:
-            int layer;
-            int head;
-            ArrayAddr_t(int layer, int head) : layer(layer), head(head) {}
-            bool overlaps(const BaseAddr_t& other) const override {
-                const ArrayAddr_t* o = dynamic_cast<const ArrayAddr_t*>(&other);
-                return o && layer == o->layer && head == o->head;
+            enum ArrayBufType_t {
+                IN, OUT, BUF_NUM
+            };
+            ArrayAddr_t(int id, ArrayBufType_t buf_type) : id_(id), buf_type_(buf_type) {}
+            ModuleType_t getModuleType() const override {
+                return ModuleType_t::ARRAY;
             }
+            ArrayBufType_t getBufType() const {
+                return buf_type_;
+            }
+            friend inline void sc_trace(sc_core::sc_trace_file* tf, const ArrayAddr_t& obj, const std::string& name) {
+                sc_core::sc_trace(tf, static_cast<int>(obj.getModuleType()), name + ".module_type");
+                sc_core::sc_trace(tf, static_cast<int>(obj.getBufType()),    name + ".buf_type");
+            }
+        private:
+            int id_;
+            ArrayBufType_t buf_type_;
     };
     using ArrayAddrPtr_t = std::shared_ptr<ArrayAddr_t>;
+
+
+
+
+    class VectorAddr_t : public BaseAddr_t {
+        public:
+            enum VectorBufType_t {
+                IN, WEIGHT, OUT, BUF_NUM
+            };
+            VectorAddr_t(int id, VectorBufType_t buf_type) : id_(id), buf_type_(buf_type) {}
+            ModuleType_t getModuleType() const override {
+                return ModuleType_t::VECTOR;
+            }
+            VectorBufType_t getBufType() const {
+                return buf_type_;
+            }
+            friend inline void sc_trace(sc_core::sc_trace_file* tf, const VectorAddr_t& obj, const std::string& name) {
+                sc_core::sc_trace(tf, static_cast<int>(obj.getModuleType()), name + ".module_type");
+                sc_core::sc_trace(tf, static_cast<int>(obj.getBufType()),    name + ".buf_type");
+            }
+        private:
+            int id_;
+            VectorBufType_t buf_type_;
+    };
+    using VectorAddrPtr_t = std::shared_ptr<VectorAddr_t>;
+
+
+
+    class DMAAddr_t : public BaseAddr_t {
+        public:
+            enum DMABufType_t {
+                IN, OUT, BUF_NUM
+            };
+            DMAAddr_t(int id, DMABufType_t buf_type) : id_(id), buf_type_(buf_type) {}
+            ModuleType_t getModuleType() const override {
+                return ModuleType_t::DMA;
+            }
+            DMABufType_t getBufType() const {
+                return buf_type_;
+            }
+            friend inline void sc_trace(sc_core::sc_trace_file* tf, const DMAAddr_t& obj, const std::string& name) {
+                sc_core::sc_trace(tf, static_cast<int>(obj.getModuleType()), name + ".module_type");
+                sc_core::sc_trace(tf, static_cast<int>(obj.getBufType()),    name + ".buf_type");
+            }
+        private:
+            int id_;
+            DMABufType_t buf_type_;
+    };
+    using DMAAddrPtr_t = std::shared_ptr<DMAAddr_t>;
+
+
+
+    class DRAMAddr_t : public BaseAddr_t {
+        public:
+            enum DramBufType_t {
+                READ, WRITE, BUF_NUM
+            };
+            DRAMAddr_t(int id, DramBufType_t buf_type) : id_(id), buf_type_(buf_type) {}
+            ModuleType_t getModuleType() const override {
+                return ModuleType_t::DRAM;
+            }
+            DramBufType_t getBufType() const {
+                return buf_type_;
+            }
+            friend inline void sc_trace(sc_core::sc_trace_file* tf, const DRAMAddr_t& obj, const std::string& name) {
+                sc_core::sc_trace(tf, static_cast<int>(obj.getModuleType()), name + ".module_type");
+                sc_core::sc_trace(tf, static_cast<int>(obj.getBufType()),    name + ".buf_type");
+            }
+        private:
+            int id_;
+            DramBufType_t buf_type_;
+    };
+    using DRAMAddrPtr_t = std::shared_ptr<DRAMAddr_t>;
+
+
+
+    class NocAddr_t : public BaseAddr_t {
+        public:
+            enum NocBufType_t {
+                READ, WRITE, BUF_NUM
+            };
+            NocAddr_t(int id, NocBufType_t buf_type) : id_(id), buf_type_(buf_type) {}
+            ModuleType_t getModuleType() const override {
+                return ModuleType_t::NOC;
+            }
+            NocBufType_t getBufType() const {
+                return buf_type_;
+            }
+            friend inline void sc_trace(sc_core::sc_trace_file* tf, const NocAddr_t& obj, const std::string& name) {
+                sc_core::sc_trace(tf, static_cast<int>(obj.getModuleType()), name + ".module_type");
+                sc_core::sc_trace(tf, static_cast<int>(obj.getBufType()),    name + ".buf_type");
+            }
+        private:
+            int id_;
+            NocBufType_t buf_type_;
+    };
+    using NocAddrPtr_t = std::shared_ptr<NocAddr_t>;
 }
 
 #endif
