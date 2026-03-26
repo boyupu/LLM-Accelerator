@@ -1,7 +1,7 @@
 # Core_Controller 指令集規格
 
 根據 `CoreCtrl.h` 的內容，`Core_Controller` 主要透過 `decode_line` 函式將 CSV 中的每一行文字解析成一個 `Decoded` 結構。這個結構包含了所有可能的指令格式。
-
+ 
 以下是 `Core_Controller` 支援的所有指令種類及其詳細格式：
 
 ### 1. `ARRAY` - 陣列運算指令
