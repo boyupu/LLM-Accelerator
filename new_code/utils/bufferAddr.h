@@ -71,7 +71,7 @@ namespace LLM_SIM_BUF {
     class DMAAddr_t : public BaseAddr_t {
         public:
             enum DMABufType_t {
-                IN, OUT, BUF_NUM
+                K_BUFFER, V_BUFFER, RMS_BUF, BUF_NUM 
             };
             DMAAddr_t(int id, DMABufType_t buf_type) : id_(id), buf_type_(buf_type) {}
             ModuleType_t getModuleType() const override {
