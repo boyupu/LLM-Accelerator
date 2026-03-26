@@ -21,7 +21,7 @@
 #include <sysc/utils/sc_report.h>
 #include <systemc.h>
 #include <vector>
-
+ 
 template <typename T, int MODE = 0> class Tcore : public sc_core::sc_module {
 public:
   // ===== Buffer 索引 =====
