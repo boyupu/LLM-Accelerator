@@ -121,6 +121,14 @@ class NoCInst_t: public BaseInst_t {
 using NoCInstPtr_t = std::shared_ptr<NoCInst_t>;
 
 
+class DRAMInst_t: public BaseInst_t {
+    public:
+        explicit DRAMInst_t(std::string access_name, size_t length, bool is_read) : access_name(access_name), length(length), is_read(is_read) { this->type_ = InstType_t::DRAM; }
+        // DRAM-specific members and methods
+        const std::string access_name;
+        const size_t length;
+        const bool is_read; // true for read, false for write
+};
 }
 
 
