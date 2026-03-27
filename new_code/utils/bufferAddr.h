@@ -25,6 +25,7 @@ namespace LLM_SIM_BUF {
                 IN, OUT, BUF_NUM
             };
             ArrayAddr_t(int id, ArrayBufType_t buf_type) : id_(id), buf_type_(buf_type) {}
+            int getId() const { return id_; }
             ModuleType_t getModuleType() const override {
                 return ModuleType_t::ARRAY;
             }
@@ -36,8 +37,8 @@ namespace LLM_SIM_BUF {
                 sc_core::sc_trace(tf, static_cast<int>(obj.getBufType()),    name + ".buf_type");
             }
         private:
-            int id_;
-            ArrayBufType_t buf_type_;
+            const int id_;
+            const ArrayBufType_t buf_type_;
     };
     using ArrayAddrPtr_t = std::shared_ptr<ArrayAddr_t>;
 
@@ -50,6 +51,7 @@ namespace LLM_SIM_BUF {
                 IN, WEIGHT, OUT, BUF_NUM
             };
             VectorAddr_t(int id, VectorBufType_t buf_type) : id_(id), buf_type_(buf_type) {}
+            int getId() const { return id_; }
             ModuleType_t getModuleType() const override {
                 return ModuleType_t::VECTOR;
             }
@@ -61,8 +63,8 @@ namespace LLM_SIM_BUF {
                 sc_core::sc_trace(tf, static_cast<int>(obj.getBufType()),    name + ".buf_type");
             }
         private:
-            int id_;
-            VectorBufType_t buf_type_;
+            const int id_;
+            const VectorBufType_t buf_type_;
     };
     using VectorAddrPtr_t = std::shared_ptr<VectorAddr_t>;
 
@@ -74,6 +76,7 @@ namespace LLM_SIM_BUF {
                 K_BUFFER, V_BUFFER, RMS_BUF, BUF_NUM 
             };
             DMAAddr_t(int id, DMABufType_t buf_type) : id_(id), buf_type_(buf_type) {}
+            int getId() const { return id_; }
             ModuleType_t getModuleType() const override {
                 return ModuleType_t::DMA;
             }
@@ -85,8 +88,8 @@ namespace LLM_SIM_BUF {
                 sc_core::sc_trace(tf, static_cast<int>(obj.getBufType()),    name + ".buf_type");
             }
         private:
-            int id_;
-            DMABufType_t buf_type_;
+            const int id_;
+            const DMABufType_t buf_type_;
     };
     using DMAAddrPtr_t = std::shared_ptr<DMAAddr_t>;
 
@@ -98,6 +101,7 @@ namespace LLM_SIM_BUF {
                 READ, WRITE, BUF_NUM
             };
             DRAMAddr_t(int id, DramBufType_t buf_type) : id_(id), buf_type_(buf_type) {}
+            int getId() const { return id_; }
             ModuleType_t getModuleType() const override {
                 return ModuleType_t::DRAM;
             }
@@ -109,8 +113,8 @@ namespace LLM_SIM_BUF {
                 sc_core::sc_trace(tf, static_cast<int>(obj.getBufType()),    name + ".buf_type");
             }
         private:
-            int id_;
-            DramBufType_t buf_type_;
+            const int id_;
+            const DramBufType_t buf_type_;
     };
     using DRAMAddrPtr_t = std::shared_ptr<DRAMAddr_t>;
 
@@ -133,8 +137,8 @@ namespace LLM_SIM_BUF {
                 sc_core::sc_trace(tf, static_cast<int>(obj.getBufType()),    name + ".buf_type");
             }
         private:
-            int id_;
-            NocBufType_t buf_type_;
+            const int id_;
+            const NocBufType_t buf_type_;
     };
     using NocAddrPtr_t = std::shared_ptr<NocAddr_t>;
 }
