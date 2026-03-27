@@ -44,10 +44,7 @@ using TCoreInstPtr_t = std::shared_ptr<TCoreInst_t>;
 // Inherited classes for different instruction types
 class ArrayInst_t : public BaseInst_t {
     public:
-        explicit ArrayInst_t(ArrayMode_t mode, int row, int col, std::string access_name) : mode(mode), row(row), col(col), access_name(access_name) {
-            this->type_ = InstType_t::ARRAY;
-        }
-        // Enum declared first so it can be used in constructor parameters below
+    // Enum declared first so it can be used in constructor parameters below
         enum ArrayMode_t {
             IS = 0,
             OS = 1,
@@ -55,6 +52,10 @@ class ArrayInst_t : public BaseInst_t {
             SV = 3,
             NUM_MODES = 4
         };
+        explicit ArrayInst_t(ArrayMode_t mode, int row, int col, std::string access_name) : mode(mode), row(row), col(col), access_name(access_name) {
+            this->type_ = InstType_t::ARRAY;
+        }
+        
         const std::string access_name;
         const int row;
         const int col;
@@ -69,9 +70,6 @@ using ArrayInstPtr_t = std::shared_ptr<ArrayInst_t>;
 class VectorInst_t: public BaseInst_t {
     public:
         // Enum declared first so it can be used in constructor parameters below
-        explicit VectorInst_t(VectorMode_t mode, int dim) : mode(mode), dim(dim) {
-            this->type_ = InstType_t::VECTOR;
-        }
         enum VectorMode_t {
             IDLE = 0,
             RMS = 1,
@@ -82,6 +80,9 @@ class VectorInst_t: public BaseInst_t {
             MUL = 6,
             NUM_OPS = 7
         };
+        explicit VectorInst_t(VectorMode_t mode, int dim) : mode(mode), dim(dim) {
+            this->type_ = InstType_t::VECTOR;
+        }
         const int dim;
         const VectorMode_t mode;
 
@@ -95,25 +96,29 @@ using VectorInstPtr_t = std::shared_ptr<VectorInst_t>;
 // DMAInst
 class DMAInst_t: public BaseInst_t {
     public:
-        explicit DMAInst_t(BaseAddrPtr_t src, BaseAddrPtr_t dst, size_t length, size_t index) : 
+        explicit DMAInst_t(LLM_SIM_BUF::BaseAddrPtr_t src, LLM_SIM_BUF::BaseAddrPtr_t dst, size_t length, size_t index) : 
         src_ptr(src), dst_ptr(dst), length(length), index(index) {
             this->type_ = InstType_t::DMA;
         }
         // DMA-specific members and methods
         // e.g., source/destination addresses, transfer size, etc.
-        const BaseAddrPtr_t src_ptr;
-        const BaseAddrPtr_t dst_ptr;
+        const LLM_SIM_BUF::BaseAddrPtr_t src_ptr;
+        const LLM_SIM_BUF::BaseAddrPtr_t dst_ptr;
         const size_t index;
         const size_t length;
 };
 using DMAInstPtr_t = std::shared_ptr<DMAInst_t>;
 
-class NOCInst_t: public BaseInst_t {
+class NoCInst_t: public BaseInst_t {
     public:
-        explicit NOCInst_t() { this->type_ = InstType_t::NOC; }
+        explicit NoCInst_t(int src_id, int dst_id, LLM_SIM_BUF::BaseAddrPtr_t src_buf, LLM_SIM_BUF::BaseAddrPtr_t dst_buf) : src_id(src_id), dst_id(dst_id), src_buf(src_buf), dst_buf(dst_buf) { this->type_ = InstType_t::NOC; }
         // NOC-specific members and methods
+        const int src_id;
+        const int dst_id;
+        const LLM_SIM_BUF::BaseAddrPtr_t src_buf;
+        const LLM_SIM_BUF::BaseAddrPtr_t dst_buf;
 };
-using NOCInstPtr_t = std::shared_ptr<NOCInst_t>;
+using NoCInstPtr_t = std::shared_ptr<NoCInst_t>;
 
 
 }
