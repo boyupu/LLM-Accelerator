@@ -16,6 +16,10 @@ namespace LLM_SIM_BUSY {
             bool busy;
             virtual ~BaseBusy_t() = default;
             virtual bool isBusy() const = 0;
+            // Returns a deep-copied, independent instance of this busy state.
+            // Always use clone() when storing a local prediction copy so that
+            // in-place mutations by the module never corrupt the stored state.
+            virtual std::shared_ptr<BaseBusy_t> clone() const = 0;
             friend inline void sc_trace(sc_core::sc_trace_file* tf, const BaseBusy_t& obj, const std::string& name) {
                 sc_core::sc_trace(tf, obj.busy, name + ".busy");
             }
@@ -26,6 +30,9 @@ namespace LLM_SIM_BUSY {
         public:
             explicit ArrayBusy_t(int id) : id_(id) { busy = false; }
             bool isBusy() const override { return busy; }
+            std::shared_ptr<BaseBusy_t> clone() const override {
+                return std::make_shared<ArrayBusy_t>(*this);
+            }
             bool isBusy(LLM_SIM_BUF::ArrayAddrPtr_t addr_ptr) const {
                 if(addr_ptr->getId() == id_ && busy) { // for simplicity, we can assume id 0 is for IS buffer, id 1 is for OS buffer, etc. In real design, we can have a more complex mapping
                     return busy; // if the array is busy, then all buffers are busy. In real design, we can track the busy state of each buffer separately.
@@ -48,6 +55,9 @@ namespace LLM_SIM_BUSY {
         public:
             explicit VectorBusy_t(int id) : id_(id) { busy = false; }
             bool isBusy() const override { return busy; }
+            std::shared_ptr<BaseBusy_t> clone() const override {
+                return std::make_shared<VectorBusy_t>(*this);
+            }
             bool isBusy(LLM_SIM_BUF::VectorAddrPtr_t addr_ptr) const {
                 if(addr_ptr->getId() == id_ && busy) { // for simplicity, we can assume id 0 is for IN buffer, id 1 is for WEIGHT buffer, etc. In real design, we can have a more complex mapping
                     return busy; // if the vector is busy, then all buffers are busy. In real design, we can track the busy state of each buffer separately.
@@ -70,6 +80,11 @@ namespace LLM_SIM_BUSY {
         public:
             explicit DMABusy_t() { busy = false; }
             bool isBusy() const override { return busy; }
+            // Deep-copies busy flag and the full buf_busy_map so the clone is
+            // entirely independent — mutations to either copy do not affect the other.
+            std::shared_ptr<BaseBusy_t> clone() const override {
+                return std::make_shared<DMABusy_t>(*this);
+            }
             bool isBusy(LLM_SIM_BUF::BaseAddrPtr_t addr_ptr) const { // it can check every kind of buffer
                 // casting to get module and buffer type
                 if(busy)
@@ -184,5 +199,40 @@ namespace LLM_SIM_BUSY {
     // sc_trace no-op for sc_buffer<DMABusyPtr_t>
     inline void sc_trace(sc_core::sc_trace_file*, const DMABusyPtr_t&, const std::string&) {}
 
+
+    
+    /* Redundant busy states for connecting ports */
+    class DRAMBusy_t : public BaseBusy_t { // just a redundant busy state for connecting ports
+        public:
+            explicit DRAMBusy_t() { busy = false; }
+            bool isBusy() const override { return busy; }
+            std::shared_ptr<BaseBusy_t> clone() const override {
+                return std::make_shared<DRAMBusy_t>(*this);
+            }
+            bool isBusy(LLM_SIM_BUF::BaseAddrPtr_t addr_ptr) const { // it can check every kind of buffer
+                // For simplicity, we assume the DRAM is shared by all buffers and any access to DRAM causes the whole DRAM to be busy. In real design, we can track the busy state of each bank/partition of the DRAM separately.
+                return busy;
+            }
+            friend inline void sc_trace(sc_core::sc_trace_file* tf, const DRAMBusy_t& obj, const std::string& name) {
+                sc_core::sc_trace(tf, obj.busy, name + ".busy");
+            }
+    };
+    using DRAMBusyPtr_t = std::shared_ptr<DRAMBusy_t>;
+    class NocBusy_t : public BaseBusy_t { // just a redundant busy state for connecting ports
+        public:
+            explicit NocBusy_t() { busy = false; }
+            bool isBusy() const override { return busy; }
+            std::shared_ptr<BaseBusy_t> clone() const override {
+                return std::make_shared<NocBusy_t>(*this);
+            }
+            bool isBusy(LLM_SIM_BUF::BaseAddrPtr_t addr_ptr) const { // it can check every kind of buffer
+                // For simplicity, we assume the NoC is shared by all buffers and any access to NoC causes the whole NoC to be busy. In real design, we can track the busy state of each channel/partition of the NoC separately.
+                return busy;
+            }
+            friend inline void sc_trace(sc_core::sc_trace_file* tf, const NocBusy_t& obj, const std::string& name) {
+                sc_core::sc_trace(tf, obj.busy, name + ".busy");
+            }
+    };
+    using NocBusyPtr_t = std::shared_ptr<NocBusy_t>;
 }
 #endif
