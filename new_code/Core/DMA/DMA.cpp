@@ -48,7 +48,7 @@ void DMA<T>::run() {
         // 將 channel_map 同步至 dma_busy（唯一的寫入點）
         auto cur = std::make_shared<LLM_SIM_BUSY::DMABusy_t>();
         cur->buf_busy_map = channel_map;
-        cur->busy = !channel_map.empty(); // busy = 有任何 active channel
+        cur->busy = (static_cast<int>(channel_map.size()) >= LLM_SIM_DMA::NUM_MAX_CHANNEL);
         dma_busy.write(cur);
 
         if(!inst_in.empty() && sem.trywait() == 0) {
@@ -62,7 +62,7 @@ void DMA<T>::run() {
             // 立刻再 sync 一次（新 inst 加入後 busy flag 可能改變）
             auto updated = std::make_shared<LLM_SIM_BUSY::DMABusy_t>();
             updated->buf_busy_map = channel_map;
-            updated->busy = !channel_map.empty();
+            updated->busy = (static_cast<int>(channel_map.size()) >= LLM_SIM_DMA::NUM_MAX_CHANNEL);
             dma_busy.write(updated);
 
             sc_spawn([this, inst, channel_id]() {
