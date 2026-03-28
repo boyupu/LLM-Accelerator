@@ -6,7 +6,7 @@
 #include <systemc.h>
 
 namespace LLM_SIM_BUF {
-    enum ModuleType_t {
+    enum class ModuleType_t {
         ARRAY, VECTOR, DMA, DRAM, NOC, NUM_MODULES
     };
 
@@ -21,7 +21,7 @@ namespace LLM_SIM_BUF {
 
     class ArrayAddr_t : public BaseAddr_t {
         public:
-            enum ArrayBufType_t {
+            enum class ArrayBufType_t {
                 IN, OUT, BUF_NUM
             };
             ArrayAddr_t(int id, ArrayBufType_t buf_type) : id_(id), buf_type_(buf_type) {}
@@ -47,7 +47,7 @@ namespace LLM_SIM_BUF {
 
     class VectorAddr_t : public BaseAddr_t {
         public:
-            enum VectorBufType_t {
+            enum class VectorBufType_t {
                 IN, WEIGHT, OUT, BUF_NUM
             };
             VectorAddr_t(int id, VectorBufType_t buf_type) : id_(id), buf_type_(buf_type) {}
@@ -72,7 +72,7 @@ namespace LLM_SIM_BUF {
 
     class DMAAddr_t : public BaseAddr_t {
         public:
-            enum DMABufType_t {
+            enum class DMABufType_t {
                 K_BUFFER, V_BUFFER, RMS_BUF, BUF_NUM 
             };
             DMAAddr_t(int id, DMABufType_t buf_type) : id_(id), buf_type_(buf_type) {}
@@ -97,7 +97,7 @@ namespace LLM_SIM_BUF {
 
     class DRAMAddr_t : public BaseAddr_t {
         public:
-            enum DramBufType_t {
+            enum class DramBufType_t {
                 READ, WRITE, BUF_NUM
             };
             DRAMAddr_t(int id, DramBufType_t buf_type) : id_(id), buf_type_(buf_type) {}
@@ -122,7 +122,7 @@ namespace LLM_SIM_BUF {
 
     class NocAddr_t : public BaseAddr_t {
         public:
-            enum NocBufType_t {
+            enum class NocBufType_t {
                 READ, WRITE, BUF_NUM
             };
             NocAddr_t(int id, NocBufType_t buf_type) : id_(id), buf_type_(buf_type) {}
