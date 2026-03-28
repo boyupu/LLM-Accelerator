@@ -3,7 +3,7 @@
 
 #include <vector>
 #include <string>
-#include "BaseInst.h"
+#include "utils/BaseInst.h"
 
 
 /*
@@ -16,7 +16,7 @@ namespace LLM_SIM_DMA {
 */
 
 namespace LLM_SIM_DMA {
-    enum BufferIO_t {
+    enum class BufferIO_t {
         IN,
         OUT,
         NORMAL,

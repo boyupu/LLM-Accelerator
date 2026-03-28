@@ -9,42 +9,46 @@
 #include <fstream>
 #include <systemc.h>
 
-#include "dma_utils.h"
-#include "dma_params.h"
-#include "BaseInst.h"
-#include "fifo.h"
-#include "buffer.h"
-#include "Data.h"
+#include "Core/DMA/dma_utils.h"
+#include "Core/DMA/dma_params.h"
+#include "utils/BaseInst.h"
+#include "utils/buffer.h"
+#include "utils/Data.h"
+#include "utils/bufferAddr.h"
+#include "utils/busyState.h"
 // #include "DMAOp.h"
 
 
 template <typename T>
 class DMA: public sc_module {
     public:
+        SC_HAS_PROCESS(DMA);
         DMA(sc_module_name name);
         // clk signal
         sc_in_clk clk;
         // IO ports
-        sc_vector<buffer_in<LLM_SIM_DATA::DataPtr_t<T>>> in_bufs; // DMA 讀取來源的 buffer
-        sc_vector<buffer_out<LLM_SIM_DATA::DataPtr_t<T>>> out_bufs; // DMA 寫入
+        sc_vector<sc_in<LLM_SIM_DATA::DataPtr_t<T>>> in_bufs; // DMA 讀取來源的 buffer
+        sc_vector<sc_out<LLM_SIM_DATA::DataPtr_t<T>>> out_bufs; // DMA 寫入
         buffer_in<LLM_SIM_INST::DMAInstPtr_t> inst_in; // DMA 指令輸入
-        sc_vector<sc_out<bool>> buf_busy;
-        sc_out<bool> dma_busy;
+        sc_out<LLM_SIM_BUSY::DMABusyPtr_t>     dma_busy; // busy state 輸出 port
     private:
-        std::vector<std::vector<T>> bufs(LLM_SIM_DMA::NUM_BUFFER); // DMA 內部 buffer（每個 buffer 是一條 vector）
-        std::vector<int> bufNum2IOIndex(LLM_SIM_DMA::NUM_BUFFER, -1); // global buffer id to IO index (for in_bufs/out_bufs)
-        std::vector<int> IOIndex2BufNum_in; // IO index to global buffer id for input buffers
-        std::vector<int> IOIndex2BufNum_out; // IO index to global buffer id for output buffers
-        
-        // Transportation Data Structure
-        std::unordered_map<int, LLM_SIM_DMA::DMATrans_t> trans_data_map; // global buffer id to transportation data (for handling data hazard, we can also use a set to record which buffer is currently transporting data)
-        // output buffer tracking
-        std::unordered_map<int, bool> out_buf_track; // for tracking the data of output buffer is received, bool for tracking if the buffer is written in the current cycle
-        // thread function
+        std::vector<LLM_SIM_DATA::Data_t<T>> other_bufs; // DMA 內部 buffer
+        // 內部追蹤表，由 run() 每 cycle sync 至 dma_busy
+        std::unordered_map<int, LLM_SIM_INST::DMAInstPtr_t> channel_map;
+        sc_semaphore sem;
+        // Pending external writes —— channel_thread 存入，run() 統一 flush 至 out_bufs
+        // （避免多個 sc_spawn thread 同時寫入 out_bufs 觸發 E115）
+        struct PendOutWrite { int out_idx; LLM_SIM_DATA::DataPtr_t<T> data; };
+        std::vector<PendOutWrite> pend_out_;
+        sc_event pend_event_;
         void run();
+        void channel_thread(LLM_SIM_INST::DMAInstPtr_t inst_ptr, int channel_id);
         // helper functions
-        void move_buf(const LLM_SIM_INST::DMAInstPtr_t& inst_ptr); // bufs will be moved in this function
+        void move_buf(const LLM_SIM_INST::DMAInstPtr_t& inst_ptr);
         uint64_t cal_lat(const LLM_SIM_INST::DMAInstPtr_t& inst_ptr) const;
+        inline int get_in_idx(const LLM_SIM_BUF::BaseAddrPtr_t buf_addr_ptr) const;
+        inline int get_out_idx(const LLM_SIM_BUF::BaseAddrPtr_t buf_addr_ptr) const;
+        inline int get_other_idx(const LLM_SIM_BUF::BaseAddrPtr_t buf_addr_ptr) const;
 
 };
 
