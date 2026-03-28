@@ -11,6 +11,9 @@ VectorUnit<T>::VectorUnit(sc_module_name name, const int id) : sc_module(name), 
 
 template <typename T>
 void VectorUnit<T>::run() {
+    // Initialize busy signal so reads don't dereference nullptr
+    vector_busy.write(std::make_shared<LLM_SIM_BUSY::VectorBusy_t>(id_));
+
     while(true) {
         wait(); // Wait for clock edge
         if (vector_inst_in.empty()) {

@@ -14,6 +14,7 @@
 #include "utils/buffer.h"
 #include "Core/VectorUnit/VectorOp.h"
 #include "utils/Data.h"
+#include "utils/busyState.h"
 
 template <typename T>
 class VectorUnit: public sc_module {
