@@ -7,10 +7,10 @@
 #include <cmath>
 #include <utility>
 
-#include "vector_params.h"
-#include "vector_utils.h"
-#include "BaseInst.h"
-#include "Data.h"
+#include "Core/VectorUnit/vector_params.h"
+#include "Core/VectorUnit/vector_utils.h"
+#include "utils/BaseInst.h"
+#include "utils/Data.h"
 
 template <typename T>
 class VectorOp {
