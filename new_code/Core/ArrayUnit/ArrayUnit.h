@@ -6,18 +6,20 @@
 #include <vector>
 #include <systemc.h>
 
-#include "BaseInst.h"
-#include "Data.h"
-#include "buffer.h"
-#include "Req.h"
-#include "ArrayOp.h"
-#include "array_params.h"
+#include "utils/BaseInst.h"
+#include "utils/Data.h"
+#include "utils/buffer.h"
+#include "utils/Req.h"
+#include "Core/ArrayUnit/ArrayOp.h"
+#include "Core/ArrayUnit/array_params.h"
+#include "utils/bufferAddr.h"
+#include "utils/busyState.h"
 
 template <typename T>
 class ArrayUnit : public sc_core::sc_module {
     public:
         // constructor
-        ArrayUnit(sc_module_name name);
+        ArrayUnit(sc_module_name name, const int id);
         // ports
         sc_in_clk clk;
         sc_in<LLM_SIM_DATA::DataPtr_t<T>>       in_buf_in;
@@ -25,14 +27,13 @@ class ArrayUnit : public sc_core::sc_module {
         sc_fifo_in<LLM_SIM_DATA::DataPtr_t<T>>  weight_buf_in;
         buffer_in<LLM_SIM_INST::ArrayInstPtr_t> inst_in;
         sc_fifo_out<LLM_SIM_DRAM::ReqPtr_t<T>> dram_req_out;
-        sc_out<bool> array_busy;
-        sc_out<bool> array_out_busy;
+        sc_out<LLM_SIM_BUSY::ArrayBusyPtr_t> array_busy;
     private:
         void run();
+        const int id_;
         LLM_SIM_DRAM::ReqPtr_t<T> packet_req(const LLM_SIM_INST::ArrayInst_t& curr_inst);
         ArrayOp<T>* array_op;
         LLM_SIM_DATA::Data_t<T> weight_buffer;
-        LLM_SIM_INST::ArrayInst_t current_inst;
 };
 
 

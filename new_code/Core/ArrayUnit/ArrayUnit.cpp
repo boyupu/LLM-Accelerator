@@ -1,7 +1,7 @@
 #include "ArrayUnit.h"
 
 template <typename T>
-ArrayUnit<T>::ArrayUnit(sc_module_name name) : sc_module(name) {
+ArrayUnit<T>::ArrayUnit(sc_module_name name, const int id) : sc_module(name), id_(id) {
     array_op = new ArrayOp<T>();
     SC_THREAD(run);
     sensitive << clk.pos();
@@ -9,8 +9,8 @@ ArrayUnit<T>::ArrayUnit(sc_module_name name) : sc_module(name) {
 
 template <typename T>
 void ArrayUnit<T>::run() {
-    array_busy.write(false);
-    array_out_busy.write(false);
+    // Initialize busy signals
+    array_busy.write(std::make_shared<LLM_SIM_BUSY::ArrayBusy_t>(id_));
 
     while (true) {
         wait(); // posedge clk
@@ -20,17 +20,17 @@ void ArrayUnit<T>::run() {
         // Read instruction
         LLM_SIM_INST::ArrayInstPtr_t inst_ptr;
         inst_in.nb_read(inst_ptr);
-        current_inst = *inst_ptr;
 
         // Pull up busy signals on the same cycle
-        array_busy.write(true);
-        array_out_busy.write(true);
-
+        // auto busy_on = std::make_shared<LLM_SIM_BUSY::ArrayBusy_t>(id_);
+        auto busy_on = *array_busy.read();
+        busy_on.busy = true;
+        array_busy.write(std::make_shared<LLM_SIM_BUSY::ArrayBusy_t>(busy_on));
         // Send DRAM request (blocks if fifo is full)
-        dram_req_out.write(packet_req(current_inst));
+        dram_req_out.write(packet_req(*inst_ptr));
 
         // Receive weight data chunk by chunk
-        const int total_elems = current_inst.row * current_inst.col;
+        const int total_elems = inst_ptr->row * inst_ptr->col;
         const int chunks = (total_elems + LLM_SIM_ARRAY::WEIGHT_BUF_BANDWIDTH - 1)
                            / LLM_SIM_ARRAY::WEIGHT_BUF_BANDWIDTH;
 
@@ -62,8 +62,9 @@ void ArrayUnit<T>::run() {
         weight_buffer.value.clear();
         weight_buffer.value.shrink_to_fit();
 
-        array_busy.write(false);
-        array_out_busy.write(false);
+        auto busy_off = *array_busy.read();
+        busy_off.busy = false;
+        array_busy.write(std::make_shared<LLM_SIM_BUSY::ArrayBusy_t>(busy_off));
     }
 }
 
