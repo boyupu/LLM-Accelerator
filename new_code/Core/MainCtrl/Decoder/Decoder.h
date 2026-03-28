@@ -19,7 +19,7 @@
 
 class Decoder {
     public:
-        Decoder(bool test_flag=false);
+        Decoder();
         BaseInstPtr_t decode();
         BaseInstPtr_t decode(const std::string& inst_str);
     private:
@@ -28,7 +28,6 @@ class Decoder {
         DMADec* dma_dec_;
         NoCDec* noc_dec_;
         DRAMDec* dram_dec_;
-        const bool test_flag_;
 };
 
 #endif

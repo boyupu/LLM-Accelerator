@@ -1,12 +1,12 @@
 #include "Core/MainCtrl/Decoder/Decoder.h"
 
 
-Decoder::Decoder(bool test_flag) : test_flag_(test_flag) {
-    array_dec_ = new ArrayDec(test_flag_);
-    vector_dec_ = new VectorDec(test_flag_);
-    dma_dec_ = new DMADec(test_flag_);
-    noc_dec_ = new NoCDec(test_flag_);
-    dram_dec_ = new DRAMDec(test_flag_);
+Decoder::Decoder() {
+    array_dec_ = new ArrayDec();
+    vector_dec_ = new VectorDec();
+    dma_dec_ = new DMADec();
+    noc_dec_ = new NoCDec();
+    dram_dec_ = new DRAMDec();
 }
 
 BaseInstPtr_t Decoder::decode() { // function for test mode
