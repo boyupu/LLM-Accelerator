@@ -1,8 +1,8 @@
-#include "VectorUnit.h"
+#include "Core/VectorUnit/VectorUnit.h"
 
 
 template <typename T>
-VectorUnit<T>::VectorUnit(sc_module_name name) : sc_module(name) {
+VectorUnit<T>::VectorUnit(sc_module_name name, const int id) : sc_module(name), id_(id) {
     vector_op_ = new VectorOp<T>();
     SC_THREAD(run);
     sensitive << clk.pos();
@@ -19,7 +19,9 @@ void VectorUnit<T>::run() {
         // main operation
         LLM_SIM_INST::VectorInstPtr_t inst_ptr;
         if (vector_inst_in.nb_read(inst_ptr)) {
-            vector_busy.write(true);
+            auto busy = *vector_busy.read();
+            busy.busy = true;
+            vector_busy.write(std::make_shared<LLM_SIM_BUSY::VectorBusy_t>(busy));
             // Read data directly from sc_in ports
             auto input_data_ = *input_buffer_in.read(); // Assuming Data_t has a member 'value' which is a std::vector<T>
             auto weight_data_ = *weight_buffer_in.read();
@@ -29,7 +31,8 @@ void VectorUnit<T>::run() {
             wait(latency); // Simulate operation latency
             output_data_.value = vec_out; // Update output data
             output_buffer_out.write(std::make_shared<LLM_SIM_DATA::Data_t<T>>(output_data_)); // Write output data to sc_out port
-            vector_busy.write(false);
+            busy.busy = false;
+            vector_busy.write(std::make_shared<LLM_SIM_BUSY::VectorBusy_t>(busy)); // Clear busy signal after operation
         }
     }
 }

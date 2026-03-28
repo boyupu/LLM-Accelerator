@@ -9,17 +9,17 @@
 #include <systemc.h>
 
 #include "vector_params.h"
-#include "BaseInst.h"
-#include "fifo.h"
-#include "buffer.h"
-#include "VectorOp.h"
-#include "Data.h"
+#include "utils/BaseInst.h"
+#include "utils/fifo.h"
+#include "utils/buffer.h"
+#include "Core/VectorUnit/VectorOp.h"
+#include "utils/Data.h"
 
 template <typename T>
 class VectorUnit: public sc_module {
 
     public:
-        VectorUnit(sc_module_name name);
+        VectorUnit(sc_module_name name, const int id);
         // IO ports
         sc_in_clk clk;
         sc_in<LLM_SIM_DATA::DataPtr_t<T>> input_buffer_in;
@@ -27,11 +27,12 @@ class VectorUnit: public sc_module {
         sc_out<LLM_SIM_DATA::DataPtr_t<T>> output_buffer_out;
 
         // control signals
-        sc_out<bool> vector_busy;
+        sc_out<LLM_SIM_BUSY::VectorBusyPtr_t> vector_busy;
         buffer_in<LLM_SIM_INST::VectorInstPtr_t> vector_inst_in;
         
     private:
         void run();
+        const int id_;
         VectorOp<T>* vector_op_;
         // LLM_SIM_INST::VectorInst_t current_inst_;
 };
