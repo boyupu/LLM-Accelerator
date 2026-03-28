@@ -8,7 +8,7 @@
 #include <utility>
 #include <systemc.h>
 
-#include "vector_params.h"
+#include "Core/VectorUnit/vector_params.h"
 #include "utils/BaseInst.h"
 #include "utils/fifo.h"
 #include "utils/buffer.h"
