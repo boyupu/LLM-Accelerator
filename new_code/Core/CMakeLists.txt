@@ -4,19 +4,16 @@
 include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/ArrayUnit
+    ${CMAKE_CURRENT_SOURCE_DIR}/DMA
 )
 
 # Add all source files for the core library
-# VectorOp.cpp is not a template, so it needs to be compiled.
-# VectorUnit.cpp is a template and is included directly in the test file,
-# but we can list it here for completeness, though it won't be compiled into the library directly.
-# ArrayUnit.cpp and ArrayOp.cpp have explicit template instantiations for float,
-# so they are compiled into the library directly.
 set(CORE_SOURCES
     VectorUnit/VectorOp.cpp
     VectorUnit/VectorUnit.cpp
     ArrayUnit/ArrayOp.cpp
     ArrayUnit/ArrayUnit.cpp
+    DMA/DMA.cpp
 )
 
 # Create the core library
@@ -27,6 +24,10 @@ target_include_directories(core_lib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/ArrayUnit
     ${CMAKE_CURRENT_SOURCE_DIR}/VectorUnit
+    ${CMAKE_CURRENT_SOURCE_DIR}/DMA
 )
 
-message(STATUS "Core library 'core_lib' created.")
+# SC_INCLUDE_DYNAMIC_PROCESSES required for sc_spawn in DMA
+target_compile_definitions(core_lib PUBLIC SC_INCLUDE_DYNAMIC_PROCESSES)
+
+message(STATUS "Core library 'core_lib' created (Array + Vector + DMA).")

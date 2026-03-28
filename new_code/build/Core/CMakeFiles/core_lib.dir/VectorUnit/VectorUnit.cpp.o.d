@@ -367,10 +367,13 @@ Core/CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.o: \
  /home/nidhogg/systemc/include/sysc/utils/sc_string.h \
  /home/nidhogg/CBI/new_code/Core/VectorUnit/vector_params.h \
  /home/nidhogg/CBI/new_code/utils/BaseInst.h \
+ /home/nidhogg/CBI/new_code/utils/bufferAddr.h \
  /home/nidhogg/CBI/new_code/utils/fifo.h /usr/include/c++/13/queue \
  /usr/include/c++/13/deque /usr/include/c++/13/bits/stl_deque.h \
  /usr/include/c++/13/bits/deque.tcc /usr/include/c++/13/bits/stl_queue.h \
  /home/nidhogg/CBI/new_code/utils/buffer.h \
  /home/nidhogg/CBI/new_code/Core/VectorUnit/VectorOp.h \
  /home/nidhogg/CBI/new_code/Core/VectorUnit/vector_utils.h \
- /home/nidhogg/CBI/new_code/utils/Data.h
+ /home/nidhogg/CBI/new_code/utils/Data.h \
+ /home/nidhogg/CBI/new_code/utils/busyState.h \
+ /home/nidhogg/CBI/new_code/utils/bufferAddr.h

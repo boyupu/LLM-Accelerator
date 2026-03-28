@@ -27,6 +27,7 @@
 /home/nidhogg/CBI/new_code/build/test/CMakeFiles/test_noc.dir
 /home/nidhogg/CBI/new_code/build/test/CMakeFiles/test_vec.dir
 /home/nidhogg/CBI/new_code/build/test/CMakeFiles/test_array.dir
+/home/nidhogg/CBI/new_code/build/test/CMakeFiles/test_dma.dir
 /home/nidhogg/CBI/new_code/build/test/CMakeFiles/run_all_tests.dir
 /home/nidhogg/CBI/new_code/build/test/CMakeFiles/run_basic_tests.dir
 /home/nidhogg/CBI/new_code/build/test/CMakeFiles/run_payload_tests.dir

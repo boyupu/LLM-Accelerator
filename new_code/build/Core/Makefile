@@ -223,6 +223,30 @@ ArrayUnit/ArrayUnit.cpp.s:
 	cd /home/nidhogg/CBI/new_code/build && $(MAKE) $(MAKESILENT) -f Core/CMakeFiles/core_lib.dir/build.make Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.s
 .PHONY : ArrayUnit/ArrayUnit.cpp.s
 
+DMA/DMA.o: DMA/DMA.cpp.o
+.PHONY : DMA/DMA.o
+
+# target to build an object file
+DMA/DMA.cpp.o:
+	cd /home/nidhogg/CBI/new_code/build && $(MAKE) $(MAKESILENT) -f Core/CMakeFiles/core_lib.dir/build.make Core/CMakeFiles/core_lib.dir/DMA/DMA.cpp.o
+.PHONY : DMA/DMA.cpp.o
+
+DMA/DMA.i: DMA/DMA.cpp.i
+.PHONY : DMA/DMA.i
+
+# target to preprocess a source file
+DMA/DMA.cpp.i:
+	cd /home/nidhogg/CBI/new_code/build && $(MAKE) $(MAKESILENT) -f Core/CMakeFiles/core_lib.dir/build.make Core/CMakeFiles/core_lib.dir/DMA/DMA.cpp.i
+.PHONY : DMA/DMA.cpp.i
+
+DMA/DMA.s: DMA/DMA.cpp.s
+.PHONY : DMA/DMA.s
+
+# target to generate assembly for a file
+DMA/DMA.cpp.s:
+	cd /home/nidhogg/CBI/new_code/build && $(MAKE) $(MAKESILENT) -f Core/CMakeFiles/core_lib.dir/build.make Core/CMakeFiles/core_lib.dir/DMA/DMA.cpp.s
+.PHONY : DMA/DMA.cpp.s
+
 VectorUnit/VectorOp.o: VectorUnit/VectorOp.cpp.o
 .PHONY : VectorUnit/VectorOp.o
 
@@ -290,6 +314,9 @@ help:
 	@echo "... ArrayUnit/ArrayUnit.o"
 	@echo "... ArrayUnit/ArrayUnit.i"
 	@echo "... ArrayUnit/ArrayUnit.s"
+	@echo "... DMA/DMA.o"
+	@echo "... DMA/DMA.i"
+	@echo "... DMA/DMA.s"
 	@echo "... VectorUnit/VectorOp.o"
 	@echo "... VectorUnit/VectorOp.i"
 	@echo "... VectorUnit/VectorOp.s"

@@ -7,8 +7,8 @@
 #include <string>
 #include <systemc.h>
 
-#include "bufferAddr.h"
-#include "BaseInst.h"
+#include "utils/bufferAddr.h"
+#include "utils/BaseInst.h"
 
 namespace LLM_SIM_BUSY {
     class BaseBusy_t {
@@ -41,6 +41,8 @@ namespace LLM_SIM_BUSY {
             const int id_;
     };
     using ArrayBusyPtr_t = std::shared_ptr<ArrayBusy_t>;
+    // sc_trace no-op for sc_buffer<ArrayBusyPtr_t> (ADL finds this via ArrayBusy_t's namespace)
+    inline void sc_trace(sc_core::sc_trace_file*, const ArrayBusyPtr_t&, const std::string&) {}
 
     class VectorBusy_t : public BaseBusy_t {
         public:
@@ -61,6 +63,8 @@ namespace LLM_SIM_BUSY {
             const int id_;
     };
     using VectorBusyPtr_t = std::shared_ptr<VectorBusy_t>;
+    // sc_trace no-op for sc_buffer<VectorBusyPtr_t>
+    inline void sc_trace(sc_core::sc_trace_file*, const VectorBusyPtr_t&, const std::string&) {}
 
     class DMABusy_t : public BaseBusy_t {
         public:
@@ -177,6 +181,8 @@ namespace LLM_SIM_BUSY {
             }
     };
     using DMABusyPtr_t = std::shared_ptr<DMABusy_t>;
+    // sc_trace no-op for sc_buffer<DMABusyPtr_t>
+    inline void sc_trace(sc_core::sc_trace_file*, const DMABusyPtr_t&, const std::string&) {}
 
 }
 #endif

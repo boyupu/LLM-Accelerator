@@ -126,6 +126,7 @@ namespace LLM_SIM_BUF {
                 READ, WRITE, BUF_NUM
             };
             NocAddr_t(int id, NocBufType_t buf_type) : id_(id), buf_type_(buf_type) {}
+            int getId() const { return id_; }
             ModuleType_t getModuleType() const override {
                 return ModuleType_t::NOC;
             }

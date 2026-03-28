@@ -64,6 +64,7 @@ set(CMAKE_DEPEND_INFO_FILES
   "test/CMakeFiles/test_noc.dir/DependInfo.cmake"
   "test/CMakeFiles/test_vec.dir/DependInfo.cmake"
   "test/CMakeFiles/test_array.dir/DependInfo.cmake"
+  "test/CMakeFiles/test_dma.dir/DependInfo.cmake"
   "test/CMakeFiles/run_all_tests.dir/DependInfo.cmake"
   "test/CMakeFiles/run_basic_tests.dir/DependInfo.cmake"
   "test/CMakeFiles/run_payload_tests.dir/DependInfo.cmake"

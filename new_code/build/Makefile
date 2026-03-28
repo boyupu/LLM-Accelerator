@@ -227,6 +227,19 @@ test_array/fast:
 .PHONY : test_array/fast
 
 #=============================================================================
+# Target rules for targets named test_dma
+
+# Build rule for target.
+test_dma: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 test_dma
+.PHONY : test_dma
+
+# fast build rule for target.
+test_dma/fast:
+	$(MAKE) $(MAKESILENT) -f test/CMakeFiles/test_dma.dir/build.make test/CMakeFiles/test_dma.dir/build
+.PHONY : test_dma/fast
+
+#=============================================================================
 # Target rules for targets named run_all_tests
 
 # Build rule for target.
@@ -311,6 +324,7 @@ help:
 	@echo "... core_lib"
 	@echo "... noc_sim_lib"
 	@echo "... test_array"
+	@echo "... test_dma"
 	@echo "... test_noc"
 	@echo "... test_vec"
 .PHONY : help

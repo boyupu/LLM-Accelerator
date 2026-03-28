@@ -369,6 +369,7 @@ test/CMakeFiles/test_array.dir/test_array.cpp.o: \
  /usr/include/c++/13/pstl/glue_numeric_defs.h \
  /home/nidhogg/CBI/new_code/Core/ArrayUnit/ArrayUnit.h \
  /home/nidhogg/CBI/new_code/utils/BaseInst.h \
+ /home/nidhogg/CBI/new_code/utils/bufferAddr.h \
  /home/nidhogg/CBI/new_code/utils/Data.h \
  /home/nidhogg/CBI/new_code/utils/buffer.h /usr/include/c++/13/queue \
  /usr/include/c++/13/deque /usr/include/c++/13/bits/stl_deque.h \
@@ -376,8 +377,5 @@ test/CMakeFiles/test_array.dir/test_array.cpp.o: \
  /home/nidhogg/CBI/new_code/utils/Req.h \
  /home/nidhogg/CBI/new_code/Core/ArrayUnit/ArrayOp.h \
  /home/nidhogg/CBI/new_code/Core/ArrayUnit/array_params.h \
- /home/nidhogg/CBI/new_code/Core/ArrayUnit/array_params.h \
- /home/nidhogg/CBI/new_code/utils/Data.h \
- /home/nidhogg/CBI/new_code/utils/Req.h \
- /home/nidhogg/CBI/new_code/utils/BaseInst.h \
- /home/nidhogg/CBI/new_code/utils/buffer.h
+ /home/nidhogg/CBI/new_code/utils/bufferAddr.h \
+ /home/nidhogg/CBI/new_code/utils/busyState.h

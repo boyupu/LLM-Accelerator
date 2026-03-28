@@ -1,0 +1,1 @@
+/usr/bin/c++ -g -O0 -Wall -Wextra CMakeFiles/test_dma.dir/test_dma.cpp.o -o ../bin/test_dma  -Wl,-rpath,/home/nidhogg/systemc/lib ../Core/libcore_lib.a /home/nidhogg/systemc/lib/libsystemc.so 

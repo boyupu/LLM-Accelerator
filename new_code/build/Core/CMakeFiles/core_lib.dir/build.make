@@ -125,12 +125,27 @@ Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling CXX source to assembly CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.s"
 	cd /home/nidhogg/CBI/new_code/build/Core && /usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S /home/nidhogg/CBI/new_code/Core/ArrayUnit/ArrayUnit.cpp -o CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.s
 
+Core/CMakeFiles/core_lib.dir/DMA/DMA.cpp.o: Core/CMakeFiles/core_lib.dir/flags.make
+Core/CMakeFiles/core_lib.dir/DMA/DMA.cpp.o: /home/nidhogg/CBI/new_code/Core/DMA/DMA.cpp
+Core/CMakeFiles/core_lib.dir/DMA/DMA.cpp.o: Core/CMakeFiles/core_lib.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/home/nidhogg/CBI/new_code/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_5) "Building CXX object Core/CMakeFiles/core_lib.dir/DMA/DMA.cpp.o"
+	cd /home/nidhogg/CBI/new_code/build/Core && /usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT Core/CMakeFiles/core_lib.dir/DMA/DMA.cpp.o -MF CMakeFiles/core_lib.dir/DMA/DMA.cpp.o.d -o CMakeFiles/core_lib.dir/DMA/DMA.cpp.o -c /home/nidhogg/CBI/new_code/Core/DMA/DMA.cpp
+
+Core/CMakeFiles/core_lib.dir/DMA/DMA.cpp.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing CXX source to CMakeFiles/core_lib.dir/DMA/DMA.cpp.i"
+	cd /home/nidhogg/CBI/new_code/build/Core && /usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -E /home/nidhogg/CBI/new_code/Core/DMA/DMA.cpp > CMakeFiles/core_lib.dir/DMA/DMA.cpp.i
+
+Core/CMakeFiles/core_lib.dir/DMA/DMA.cpp.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling CXX source to assembly CMakeFiles/core_lib.dir/DMA/DMA.cpp.s"
+	cd /home/nidhogg/CBI/new_code/build/Core && /usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S /home/nidhogg/CBI/new_code/Core/DMA/DMA.cpp -o CMakeFiles/core_lib.dir/DMA/DMA.cpp.s
+
 # Object files for target core_lib
 core_lib_OBJECTS = \
 "CMakeFiles/core_lib.dir/VectorUnit/VectorOp.cpp.o" \
 "CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.o" \
 "CMakeFiles/core_lib.dir/ArrayUnit/ArrayOp.cpp.o" \
-"CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.o"
+"CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.o" \
+"CMakeFiles/core_lib.dir/DMA/DMA.cpp.o"
 
 # External object files for target core_lib
 core_lib_EXTERNAL_OBJECTS =
@@ -139,9 +154,10 @@ Core/libcore_lib.a: Core/CMakeFiles/core_lib.dir/VectorUnit/VectorOp.cpp.o
 Core/libcore_lib.a: Core/CMakeFiles/core_lib.dir/VectorUnit/VectorUnit.cpp.o
 Core/libcore_lib.a: Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayOp.cpp.o
 Core/libcore_lib.a: Core/CMakeFiles/core_lib.dir/ArrayUnit/ArrayUnit.cpp.o
+Core/libcore_lib.a: Core/CMakeFiles/core_lib.dir/DMA/DMA.cpp.o
 Core/libcore_lib.a: Core/CMakeFiles/core_lib.dir/build.make
 Core/libcore_lib.a: Core/CMakeFiles/core_lib.dir/link.txt
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/home/nidhogg/CBI/new_code/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_5) "Linking CXX static library libcore_lib.a"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/home/nidhogg/CBI/new_code/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_6) "Linking CXX static library libcore_lib.a"
 	cd /home/nidhogg/CBI/new_code/build/Core && $(CMAKE_COMMAND) -P CMakeFiles/core_lib.dir/cmake_clean_target.cmake
 	cd /home/nidhogg/CBI/new_code/build/Core && $(CMAKE_COMMAND) -E cmake_link_script CMakeFiles/core_lib.dir/link.txt --verbose=$(VERBOSE)
 

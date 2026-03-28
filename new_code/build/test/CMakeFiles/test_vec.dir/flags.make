@@ -4,7 +4,7 @@
 # compile CXX with /usr/bin/c++
 CXX_DEFINES = -DSC_INCLUDE_DYNAMIC_PROCESSES
 
-CXX_INCLUDES = -I/home/nidhogg/CBI/new_code -I/home/nidhogg/systemc/include -I/home/nidhogg/CBI/new_code/utils -I/home/nidhogg/CBI/new_code/test/.. -I/home/nidhogg/CBI/new_code/test/../NoC_sim -I/home/nidhogg/CBI/new_code/test/../utils -I/home/nidhogg/CBI/new_code/test/../buffer_shared_ptr -I/home/nidhogg/CBI/new_code/test/../fifo_shared_ptr -I/home/nidhogg/CBI/new_code/test/../Core/VectorUnit -I/home/nidhogg/CBI/new_code/test/../Core/ArrayUnit -I/home/nidhogg/CBI/new_code/Core -I/home/nidhogg/CBI/new_code/Core/ArrayUnit -I/home/nidhogg/CBI/new_code/Core/VectorUnit
+CXX_INCLUDES = -I/home/nidhogg/CBI/new_code -I/home/nidhogg/systemc/include -I/home/nidhogg/CBI/new_code/utils -I/home/nidhogg/CBI/new_code/test/.. -I/home/nidhogg/CBI/new_code/test/../NoC_sim -I/home/nidhogg/CBI/new_code/test/../utils -I/home/nidhogg/CBI/new_code/test/../buffer_shared_ptr -I/home/nidhogg/CBI/new_code/test/../fifo_shared_ptr -I/home/nidhogg/CBI/new_code/test/../Core/VectorUnit -I/home/nidhogg/CBI/new_code/test/../Core/ArrayUnit -I/home/nidhogg/CBI/new_code/Core -I/home/nidhogg/CBI/new_code/Core/ArrayUnit -I/home/nidhogg/CBI/new_code/Core/VectorUnit -I/home/nidhogg/CBI/new_code/Core/DMA
 
 CXX_FLAGS = -g -O0 -Wall -Wextra -std=gnu++17
 

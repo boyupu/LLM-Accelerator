@@ -10,6 +10,8 @@ test/CMakeFiles/test_array.dir/test_array.cpp.o
  /home/nidhogg/CBI/new_code/utils/Data.h
  /home/nidhogg/CBI/new_code/utils/Req.h
  /home/nidhogg/CBI/new_code/utils/buffer.h
+ /home/nidhogg/CBI/new_code/utils/bufferAddr.h
+ /home/nidhogg/CBI/new_code/utils/busyState.h
  /home/nidhogg/systemc/include/sysc/communication/sc_buffer.h
  /home/nidhogg/systemc/include/sysc/communication/sc_clock.h
  /home/nidhogg/systemc/include/sysc/communication/sc_clock_ports.h

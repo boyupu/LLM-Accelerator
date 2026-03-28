@@ -204,6 +204,20 @@ test_array/fast:
 .PHONY : test_array/fast
 
 # Convenience name for target.
+test/CMakeFiles/test_dma.dir/rule:
+	cd /home/nidhogg/CBI/new_code/build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 test/CMakeFiles/test_dma.dir/rule
+.PHONY : test/CMakeFiles/test_dma.dir/rule
+
+# Convenience name for target.
+test_dma: test/CMakeFiles/test_dma.dir/rule
+.PHONY : test_dma
+
+# fast build rule for target.
+test_dma/fast:
+	cd /home/nidhogg/CBI/new_code/build && $(MAKE) $(MAKESILENT) -f test/CMakeFiles/test_dma.dir/build.make test/CMakeFiles/test_dma.dir/build
+.PHONY : test_dma/fast
+
+# Convenience name for target.
 test/CMakeFiles/run_all_tests.dir/rule:
 	cd /home/nidhogg/CBI/new_code/build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 test/CMakeFiles/run_all_tests.dir/rule
 .PHONY : test/CMakeFiles/run_all_tests.dir/rule
@@ -297,6 +311,30 @@ test_array.cpp.s:
 	cd /home/nidhogg/CBI/new_code/build && $(MAKE) $(MAKESILENT) -f test/CMakeFiles/test_array.dir/build.make test/CMakeFiles/test_array.dir/test_array.cpp.s
 .PHONY : test_array.cpp.s
 
+test_dma.o: test_dma.cpp.o
+.PHONY : test_dma.o
+
+# target to build an object file
+test_dma.cpp.o:
+	cd /home/nidhogg/CBI/new_code/build && $(MAKE) $(MAKESILENT) -f test/CMakeFiles/test_dma.dir/build.make test/CMakeFiles/test_dma.dir/test_dma.cpp.o
+.PHONY : test_dma.cpp.o
+
+test_dma.i: test_dma.cpp.i
+.PHONY : test_dma.i
+
+# target to preprocess a source file
+test_dma.cpp.i:
+	cd /home/nidhogg/CBI/new_code/build && $(MAKE) $(MAKESILENT) -f test/CMakeFiles/test_dma.dir/build.make test/CMakeFiles/test_dma.dir/test_dma.cpp.i
+.PHONY : test_dma.cpp.i
+
+test_dma.s: test_dma.cpp.s
+.PHONY : test_dma.s
+
+# target to generate assembly for a file
+test_dma.cpp.s:
+	cd /home/nidhogg/CBI/new_code/build && $(MAKE) $(MAKESILENT) -f test/CMakeFiles/test_dma.dir/build.make test/CMakeFiles/test_dma.dir/test_dma.cpp.s
+.PHONY : test_dma.cpp.s
+
 test_noc.o: test_noc.cpp.o
 .PHONY : test_noc.o
 
@@ -363,11 +401,15 @@ help:
 	@echo "... run_payload_tests"
 	@echo "... run_stress_tests"
 	@echo "... test_array"
+	@echo "... test_dma"
 	@echo "... test_noc"
 	@echo "... test_vec"
 	@echo "... test_array.o"
 	@echo "... test_array.i"
 	@echo "... test_array.s"
+	@echo "... test_dma.o"
+	@echo "... test_dma.i"
+	@echo "... test_dma.s"
 	@echo "... test_noc.o"
 	@echo "... test_noc.i"
 	@echo "... test_noc.s"

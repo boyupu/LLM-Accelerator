@@ -9,6 +9,8 @@ test/CMakeFiles/test_array.dir/test_array.cpp.o: /home/nidhogg/CBI/new_code/test
   /home/nidhogg/CBI/new_code/utils/Data.h \
   /home/nidhogg/CBI/new_code/utils/Req.h \
   /home/nidhogg/CBI/new_code/utils/buffer.h \
+  /home/nidhogg/CBI/new_code/utils/bufferAddr.h \
+  /home/nidhogg/CBI/new_code/utils/busyState.h \
   /home/nidhogg/systemc/include/sysc/communication/sc_buffer.h \
   /home/nidhogg/systemc/include/sysc/communication/sc_clock.h \
   /home/nidhogg/systemc/include/sysc/communication/sc_clock_ports.h \
@@ -615,11 +617,9 @@ test/CMakeFiles/test_array.dir/test_array.cpp.o: /home/nidhogg/CBI/new_code/test
 
 /usr/include/c++/13/numeric:
 
-/usr/include/x86_64-linux-gnu/bits/long-double.h:
+/usr/include/c++/13/new:
 
-/usr/include/c++/13/bits/algorithmfwd.h:
-
-/usr/include/c++/13/bits/basic_string.tcc:
+/usr/include/c++/13/mutex:
 
 /usr/include/c++/13/algorithm:
 
@@ -635,9 +635,9 @@ test/CMakeFiles/test_array.dir/test_array.cpp.o: /home/nidhogg/CBI/new_code/test
 
 /home/nidhogg/systemc/include/sysc/utils/sc_ptr_flag.h:
 
-/home/nidhogg/systemc/include/sysc/communication/sc_event_finder.h:
-
 /home/nidhogg/systemc/include/sysc/datatypes/int/sc_nbdefs.h:
+
+/home/nidhogg/systemc/include/sysc/communication/sc_event_finder.h:
 
 /home/nidhogg/systemc/include/sysc/utils/sc_vector.h:
 
@@ -737,15 +737,15 @@ test/CMakeFiles/test_array.dir/test_array.cpp.o: /home/nidhogg/CBI/new_code/test
 
 /usr/include/c++/13/bits/unordered_map.h:
 
-/usr/include/x86_64-linux-gnu/bits/cpu-set.h:
+/usr/include/c++/13/backward/binders.h:
 
-/home/nidhogg/systemc/include/sysc/communication/sc_stub.h:
+/home/nidhogg/systemc/include/sysc/kernel/sc_ver.h:
 
-/home/nidhogg/systemc/include/sysc/kernel/sc_process.h:
+/home/nidhogg/systemc/include/sysc/utils/sc_string_view.h:
 
-/home/nidhogg/systemc/include/sysc/utils/sc_iostream.h:
+/home/nidhogg/systemc/include/sysc/datatypes/int/sc_length_param.h:
 
-/usr/include/c++/13/functional:
+/usr/include/c++/13/bits/stl_tempbuf.h:
 
 /home/nidhogg/systemc/include/systemc.h:
 
@@ -785,9 +785,29 @@ test/CMakeFiles/test_array.dir/test_array.cpp.o: /home/nidhogg/CBI/new_code/test
 
 /home/nidhogg/systemc/include/sysc/utils/sc_list.h:
 
-/home/nidhogg/systemc/include/sysc/communication/sc_host_mutex.h:
-
 /home/nidhogg/systemc/include/sysc/datatypes/fx/sc_fx_ids.h:
+
+/usr/include/x86_64-linux-gnu/c++/13/bits/ctype_base.h:
+
+/home/nidhogg/systemc/include/sysc/utils/sc_utils_ids.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/timer_t.h:
+
+/home/nidhogg/systemc/include/sysc/kernel/sc_attribute.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/__sigset_t.h:
+
+/usr/include/c++/13/bits/charconv.h:
+
+/usr/include/x86_64-linux-gnu/bits/errno.h:
+
+/usr/include/c++/13/bits/stl_pair.h:
+
+/usr/include/c++/13/fstream:
+
+/home/nidhogg/systemc/include/sysc/datatypes/int/sc_bigint.h:
+
+/usr/include/c++/13/bits/localefwd.h:
 
 /usr/include/c++/13/bits/stl_algobase.h:
 
@@ -797,15 +817,47 @@ test/CMakeFiles/test_array.dir/test_array.cpp.o: /home/nidhogg/CBI/new_code/test
 
 /usr/include/c++/13/bits/uses_allocator.h:
 
-/home/nidhogg/systemc/include/sysc/communication/sc_signal_ifs.h:
+/home/nidhogg/systemc/include/sysc/communication/sc_fifo.h:
 
-/usr/include/x86_64-linux-gnu/bits/types/error_t.h:
+/home/nidhogg/systemc/include/sysc/communication/sc_event_queue.h:
 
-/usr/include/c++/13/bits/hashtable.h:
+/usr/include/x86_64-linux-gnu/bits/xopen_lim.h:
+
+/home/nidhogg/systemc/include/sysc/communication/sc_communication_ids.h:
+
+/usr/include/c++/13/ext/type_traits.h:
+
+/usr/include/c++/13/array:
+
+/home/nidhogg/systemc/include/sysc/datatypes/fx/sc_context.h:
+
+/home/nidhogg/systemc/include/sysc/utils/sc_string.h:
+
+/usr/include/c++/13/bits/stl_iterator_base_funcs.h:
+
+/usr/include/asm-generic/errno-base.h:
+
+/usr/include/x86_64-linux-gnu/bits/sched.h:
+
+/home/nidhogg/systemc/include/sysc/datatypes/int/sc_int_ids.h:
+
+/usr/include/x86_64-linux-gnu/bits/mathcalls.h:
+
+/usr/include/c++/13/bits/stl_relops.h:
+
+/home/nidhogg/systemc/include/sysc/kernel/sc_constants.h:
+
+/home/nidhogg/systemc/include/sysc/datatypes/int/sc_biguint.h:
+
+/home/nidhogg/systemc/include/sysc/datatypes/bit/sc_bit_proxies.h:
+
+/home/nidhogg/systemc/include/sysc/utils/sc_mempool.h:
+
+/home/nidhogg/systemc/include/sysc/datatypes/int/sc_unsigned_inlines.h:
+
+/usr/include/c++/13/istream:
 
 /home/nidhogg/systemc/include/sysc/communication/sc_fifo_ifs.h:
-
-/usr/include/c++/13/backward/binders.h:
 
 /usr/include/x86_64-linux-gnu/bits/locale.h:
 
@@ -829,6 +881,10 @@ test/CMakeFiles/test_array.dir/test_array.cpp.o: /home/nidhogg/CBI/new_code/test
 
 /usr/include/c++/13/bits/nested_exception.h:
 
+/usr/include/c++/13/cstdio:
+
+/home/nidhogg/systemc/include/sysc/communication/sc_fifo_ports.h:
+
 /home/nidhogg/systemc/include/sysc/communication/sc_semaphore.h:
 
 /usr/include/alloca.h:
@@ -838,6 +894,10 @@ test/CMakeFiles/test_array.dir/test_array.cpp.o: /home/nidhogg/CBI/new_code/test
 /home/nidhogg/systemc/include/sysc/communication/sc_prim_channel.h:
 
 /usr/include/c++/13/bits/stl_deque.h:
+
+/home/nidhogg/systemc/include/sysc/communication/sc_host_mutex.h:
+
+/home/nidhogg/CBI/new_code/utils/bufferAddr.h:
 
 /usr/include/x86_64-linux-gnu/c++/13/bits/c++locale.h:
 
@@ -867,6 +927,26 @@ test/CMakeFiles/test_array.dir/test_array.cpp.o: /home/nidhogg/CBI/new_code/test
 
 /home/nidhogg/systemc/include/sysc/communication/sc_buffer.h:
 
+/home/nidhogg/CBI/new_code/utils/BaseInst.h:
+
+/home/nidhogg/CBI/new_code/utils/busyState.h:
+
+/home/nidhogg/systemc/include/sysc/datatypes/bit/sc_bv_base.h:
+
+/usr/include/c++/13/bits/stl_function.h:
+
+/home/nidhogg/systemc/include/sysc/utils/sc_hash.h:
+
+/usr/include/limits.h:
+
+/usr/include/c++/13/tr1/bessel_function.tcc:
+
+/usr/include/c++/13/initializer_list:
+
+/home/nidhogg/systemc/include/sysc/datatypes/bit/sc_lv_base.h:
+
+/usr/include/c++/13/ext/aligned_buffer.h:
+
 /usr/include/x86_64-linux-gnu/sys/select.h:
 
 /usr/include/c++/13/cwchar:
@@ -883,16 +963,6 @@ test/CMakeFiles/test_array.dir/test_array.cpp.o: /home/nidhogg/CBI/new_code/test
 
 /usr/include/c++/13/bits/stl_construct.h:
 
-/usr/include/x86_64-linux-gnu/bits/mathcalls.h:
-
-/usr/include/c++/13/bits/stl_relops.h:
-
-/home/nidhogg/systemc/include/sysc/kernel/sc_constants.h:
-
-/home/nidhogg/systemc/include/sysc/datatypes/int/sc_biguint.h:
-
-/home/nidhogg/CBI/new_code/utils/BaseInst.h:
-
 /home/nidhogg/systemc/include/sysc/datatypes/int/sc_signed_friends.h:
 
 /usr/include/c++/13/bits/locale_facets.tcc:
@@ -903,63 +973,21 @@ test/CMakeFiles/test_array.dir/test_array.cpp.o: /home/nidhogg/CBI/new_code/test
 
 /usr/include/c++/13/bits/requires_hosted.h:
 
-/home/nidhogg/systemc/include/sysc/communication/sc_fifo.h:
+/home/nidhogg/systemc/include/sysc/communication/sc_signal_ifs.h:
 
-/home/nidhogg/systemc/include/sysc/communication/sc_event_queue.h:
+/usr/include/x86_64-linux-gnu/bits/types/error_t.h:
 
-/usr/include/x86_64-linux-gnu/bits/xopen_lim.h:
+/usr/include/c++/13/bits/hashtable.h:
 
-/home/nidhogg/systemc/include/sysc/communication/sc_communication_ids.h:
+/usr/include/x86_64-linux-gnu/bits/cpu-set.h:
 
-/usr/include/c++/13/ext/type_traits.h:
+/home/nidhogg/systemc/include/sysc/communication/sc_stub.h:
 
-/usr/include/c++/13/array:
+/home/nidhogg/systemc/include/sysc/kernel/sc_process.h:
 
-/home/nidhogg/systemc/include/sysc/datatypes/fx/sc_context.h:
+/home/nidhogg/systemc/include/sysc/utils/sc_iostream.h:
 
-/home/nidhogg/systemc/include/sysc/utils/sc_string.h:
-
-/usr/include/c++/13/bits/stl_iterator_base_funcs.h:
-
-/usr/include/asm-generic/errno-base.h:
-
-/usr/include/x86_64-linux-gnu/bits/sched.h:
-
-/home/nidhogg/systemc/include/sysc/datatypes/int/sc_int_ids.h:
-
-/home/nidhogg/systemc/include/sysc/datatypes/bit/sc_bit_proxies.h:
-
-/home/nidhogg/systemc/include/sysc/utils/sc_mempool.h:
-
-/home/nidhogg/systemc/include/sysc/datatypes/int/sc_unsigned_inlines.h:
-
-/usr/include/c++/13/istream:
-
-/usr/include/x86_64-linux-gnu/c++/13/bits/ctype_base.h:
-
-/home/nidhogg/systemc/include/sysc/utils/sc_utils_ids.h:
-
-/usr/include/x86_64-linux-gnu/bits/types/timer_t.h:
-
-/home/nidhogg/systemc/include/sysc/kernel/sc_attribute.h:
-
-/usr/include/x86_64-linux-gnu/bits/types/__sigset_t.h:
-
-/usr/include/c++/13/bits/charconv.h:
-
-/usr/include/x86_64-linux-gnu/bits/errno.h:
-
-/usr/include/c++/13/bits/stl_pair.h:
-
-/home/nidhogg/systemc/include/sysc/communication/sc_fifo_ports.h:
-
-/usr/include/c++/13/cstdio:
-
-/usr/include/c++/13/fstream:
-
-/home/nidhogg/systemc/include/sysc/datatypes/int/sc_bigint.h:
-
-/usr/include/c++/13/bits/localefwd.h:
+/usr/include/c++/13/functional:
 
 /home/nidhogg/systemc/include/sysc/kernel/sc_wait.h:
 
@@ -981,22 +1009,6 @@ test/CMakeFiles/test_array.dir/test_array.cpp.o: /home/nidhogg/CBI/new_code/test
 
 /home/nidhogg/systemc/include/sysc/datatypes/bit/sc_bv.h:
 
-/home/nidhogg/systemc/include/sysc/datatypes/bit/sc_bv_base.h:
-
-/usr/include/c++/13/bits/stl_function.h:
-
-/home/nidhogg/systemc/include/sysc/utils/sc_hash.h:
-
-/usr/include/limits.h:
-
-/usr/include/c++/13/tr1/bessel_function.tcc:
-
-/usr/include/c++/13/initializer_list:
-
-/home/nidhogg/systemc/include/sysc/datatypes/bit/sc_lv_base.h:
-
-/usr/include/c++/13/ext/aligned_buffer.h:
-
 /home/nidhogg/systemc/include/sysc/datatypes/int/sc_big_ops.h:
 
 /usr/include/c++/13/bits/fstream.tcc:
@@ -1009,13 +1021,11 @@ test/CMakeFiles/test_array.dir/test_array.cpp.o: /home/nidhogg/CBI/new_code/test
 
 /usr/include/c++/13/bits/stl_queue.h:
 
-/home/nidhogg/systemc/include/sysc/kernel/sc_ver.h:
+/usr/include/c++/13/bits/basic_string.tcc:
 
-/home/nidhogg/systemc/include/sysc/utils/sc_string_view.h:
+/usr/include/x86_64-linux-gnu/bits/long-double.h:
 
-/home/nidhogg/systemc/include/sysc/datatypes/int/sc_length_param.h:
-
-/usr/include/c++/13/bits/stl_tempbuf.h:
+/usr/include/c++/13/bits/algorithmfwd.h:
 
 /usr/include/c++/13/bits/align.h:
 
@@ -1189,8 +1199,6 @@ test/CMakeFiles/test_array.dir/test_array.cpp.o: /home/nidhogg/CBI/new_code/test
 
 /usr/include/c++/13/bits/unique_lock.h:
 
-/usr/include/c++/13/mutex:
-
 /usr/include/c++/13/bits/vector.tcc:
 
 /usr/include/c++/13/bits/cpp_type_traits.h:
@@ -1224,8 +1232,6 @@ test/CMakeFiles/test_array.dir/test_array.cpp.o: /home/nidhogg/CBI/new_code/test
 /usr/include/c++/13/exception:
 
 /usr/include/c++/13/ext/alloc_traits.h:
-
-/usr/include/c++/13/new:
 
 /usr/include/x86_64-linux-gnu/bits/types/struct_timeval.h:
 
