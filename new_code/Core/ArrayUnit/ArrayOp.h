@@ -6,9 +6,9 @@
 #include <string>
 #include <vector>
 
-#include "array_params.h"
-#include "BaseInst.h"
-#include "Data.h"
+#include "Core/ArrayUnit/array_params.h"
+#include "utils/BaseInst.h"
+#include "utils/Data.h"
 
 
 template <typename T>

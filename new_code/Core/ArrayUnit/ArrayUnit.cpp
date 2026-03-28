@@ -1,4 +1,4 @@
-#include "ArrayUnit.h"
+#include "Core/ArrayUnit/ArrayUnit.h"
 
 template <typename T>
 ArrayUnit<T>::ArrayUnit(sc_module_name name, const int id) : sc_module(name), id_(id) {
