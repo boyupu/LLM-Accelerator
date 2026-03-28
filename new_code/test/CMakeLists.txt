@@ -74,8 +74,23 @@ set_target_properties(test_array PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
 
-
-# Custom targets to run different test suites
+# DMA test
+add_executable(test_dma test_dma.cpp)
+target_include_directories(test_dma PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Core/DMA
+)
+target_link_libraries(test_dma
+    core_lib
+    utils_lib
+    ${SYSTEMC_LIBRARY}
+    Threads::Threads
+)
+target_compile_definitions(test_dma PRIVATE
+    SC_INCLUDE_DYNAMIC_PROCESSES
+)
+set_target_properties(test_dma PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
 add_custom_target(run_all_tests
     COMMAND test_noc all
     DEPENDS test_noc
