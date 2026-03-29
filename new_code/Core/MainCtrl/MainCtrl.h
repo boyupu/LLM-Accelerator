@@ -8,12 +8,13 @@
 #include <string>
 #include <systemc.h>
 
-#include "BaseInst.h"
-#include "buffer.h"
-#include "fifo.h"
-#include "PortBundle.h"
-// #include "Decoder.h"
+#include "utils/BaseInst.h"
+#include "utils/buffer.h"
+#include "utils/fifo.h"
+#include "Core/MainCtrl/PortBundle.h"
+// #include "Core/MainCtrl/Decoder/Decoder.h"
 
+template<typename T>
 class MainCtrl : public sc_module {
     public:
         MainCtrl(sc_module_name name, std::string inst_file_path);
@@ -25,13 +26,13 @@ class MainCtrl : public sc_module {
         sc_vector<buffer_out<LLM_SIM_INST::VectorInstPtr_t>> vector_inst_out;
         sc_vector<sc_out<bool>> vector_busy_in;
         
-        sc_vector<buffer_out<LLM_SIM_INST::DmaInstPtr_t>> dma_inst_out;
+        sc_vector<buffer_out<LLM_SIM_INST::DMAInstPtr_t>> dma_inst_out;
         sc_vector<sc_out<bool>> dma_busy_in;
         
-        sc_vector<buffer_out<LLM_SIM_INST::NocInstPtr_t>> noc_inst_out;
+        sc_vector<buffer_out<LLM_SIM_INST::NoCInstPtr_t>> noc_inst_out;
         
         
-        sc_vector<buffer_out<LLM_SIM_INST::DramInstPtr_t>> dram_inst_out;
+        sc_vector<buffer_out<LLM_SIM_INST::DRAMInstPtr_t>> dram_inst_out;
         
     private:
         PortBundle* port_bundle_;
