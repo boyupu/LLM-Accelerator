@@ -3,7 +3,8 @@
 template <typename T>
 DMA<T>::DMA(sc_module_name name)
     : sc_module(name),
-      sem(LLM_SIM_DMA::NUM_MAX_CHANNEL)
+      sem(LLM_SIM_DMA::NUM_MAX_CHANNEL),
+      ch_fin_("ch_fin")
 {
     // in_bufs: DMA sc_in ports — receives data FROM other modules' output/read buffers
     //   layout: [ARRAY::OUT x ARRAY_NUM | VECTOR::OUT x VECTOR_NUM | DRAM::READ x DRAM_NUM | NOC::READ x NOC_NUM]
@@ -18,6 +19,8 @@ DMA<T>::DMA(sc_module_name name)
                 + LLM_SIM_DMA::DRAM_NUM   * LLM_SIM_DMA::DRAM_IN_BUF_NUM
                 + LLM_SIM_DMA::NOC_NUM    * LLM_SIM_DMA::NOC_IN_BUF_NUM);
     other_bufs.resize(LLM_SIM_DMA::DMA_OTHER_BUF_NUM);
+    // ch_fin_: per-channel finish signals (index == channel_id)
+    ch_fin_.init(LLM_SIM_DMA::NUM_MAX_CHANNEL);
 
     SC_THREAD(run);
     sensitive << clk.pos();
@@ -37,13 +40,24 @@ void DMA<T>::run() {
     dma_busy.write(std::make_shared<LLM_SIM_BUSY::DMABusy_t>());
 
     while(true) {
-        // 等待 clk.posedge 或 channel_thread 透過 pend_event_ 通知有 pending writes
-        wait(clk.posedge_event() | pend_event_);
+        // 只等 clk.posedge，不再使用 pend_event_
+        wait(clk.posedge_event());
 
-        // 先 flush pending external writes（確保只有 run() thread 寫入 out_bufs）
+        // 每個 cycle flush pending external writes（run() 是 out_bufs 的唯一 driver）
         for (auto& pw : pend_out_)
             out_bufs[pw.out_idx].write(pw.data);
         pend_out_.clear();
+
+        // 掃描所有 active channel 的 finish signal
+        // ch_fin_[id] 由 channel_thread 拉高維持一個 cycle，這裡是唯一的讀取點
+        for (auto it = channel_map.begin(); it != channel_map.end(); ) {
+            if (ch_fin_[it->first].read()) {
+                it = channel_map.erase(it);
+                sem.post();
+            } else {
+                ++it;
+            }
+        }
 
         // 將 channel_map 同步至 dma_busy（唯一的寫入點）
         auto cur = std::make_shared<LLM_SIM_BUSY::DMABusy_t>();
@@ -78,12 +92,14 @@ void DMA<T>::channel_thread(LLM_SIM_INST::DMAInstPtr_t inst_ptr, int channel_id)
     for(uint64_t i = 0; i < latency; ++i)
         wait(clk.posedge_event());
 
+    // move_buf 會將輸出資料存入 pend_out_，由 run() 在下一個 clk flush 至 out_bufs
     move_buf(inst_ptr);
 
-    // 只更新 channel_map，不碰 dma_busy（dma_busy 只由 run() 寫入）
-    // 通知 run() 立即在同一 delta cycle 重新 sync dma_busy，消除 one-cycle lag
-    channel_map.erase(channel_id);
-    sem.post();
+    // 將 finish signal 拉高，維持一個 cycle 讓 run() 讀到後釋放 channel
+    ch_fin_[channel_id].write(true);
+    wait(clk.posedge_event());
+    ch_fin_[channel_id].write(false);
+    // thread 結束；channel_map 的清除與 sem.post() 由 run() 負責
 }
 
 
@@ -119,17 +135,14 @@ void DMA<T>::move_buf(const LLM_SIM_INST::DMAInstPtr_t& inst_ptr) {
                   src_vec->begin() + start + len,
                   dst_vec.begin()  + start);
     } else {
-        // 目的地為外部模組，透過 sc_out port 寫出
-        // 建立新的 DataPtr_t，大小為 start+len，保留 [0, start) 為零，[start, start+len) 填入資料
+        // 目的地為外部模組
+        // 存入 pending queue，由 run() 每個 clk 統一 flush（保持 run() 為 out_bufs 唯一 driver，避免 E115）
         auto out_data = std::make_shared<LLM_SIM_DATA::Data_t<T>>();
         out_data->value.resize(start + len);
         std::copy(src_vec->begin() + start,
                   src_vec->begin() + start + len,
                   out_data->value.begin() + start);
-        // 不直接寫入 out_bufs（避免多個 sc_spawn thread 觸發 E115）
-        // 改存入 pending queue，由 run() 統一 flush
         pend_out_.push_back({get_out_idx(dst_ptr), out_data});
-        pend_event_.notify(SC_ZERO_TIME);
     }
 }
 
