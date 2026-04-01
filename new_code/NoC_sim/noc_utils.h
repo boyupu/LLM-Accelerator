@@ -60,7 +60,7 @@ namespace LLM_SIM_NOC {
     struct Payload_t {
         Payload_t() {};
         std::vector<T> data;
-        BufferAddrPtr_t dst_addr_ptr;
+        LLM_SIM_BUF::BaseAddrPtr_t dst_addr_ptr;
     };
     
     template <typename T>
