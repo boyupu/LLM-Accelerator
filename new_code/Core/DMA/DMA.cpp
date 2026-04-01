@@ -2,11 +2,7 @@
 
 template <typename T>
 DMA<T>::DMA(sc_module_name name)
-    : sc_module(name), sem(LLM_SIM_DMA::NUM_MAX_CHANNEL),
-      start_sig_("start_sig"),
-      lat_sig_("lat_sig"),
-      fin_sig_("fin_sig"),
-      busy_sig_("busy_sig")
+    : sc_module(name), sem(LLM_SIM_DMA::NUM_MAX_CHANNEL)
 {
     // in_bufs: DMA sc_in ports — receives data FROM other modules' output/read buffers
     //   layout: [ARRAY::OUT x ARRAY_NUM | VECTOR::OUT x VECTOR_NUM | DRAM::READ x DRAM_NUM | NOC::READ x NOC_NUM]
@@ -30,6 +26,7 @@ DMA<T>::DMA(sc_module_name name)
 
     // 將 Channel 子模組的 ports 連接至內部 signals
     ch_ = new TransChannel("ch", LLM_SIM_DMA::NUM_MAX_CHANNEL);
+
     ch_->clk(clk);
     for (int i = 0; i < LLM_SIM_DMA::NUM_MAX_CHANNEL; ++i) {
         ch_->start[i](start_sig_[i]);
