@@ -1,4 +1,4 @@
-#include "NoC_sim.h"
+#include "NoC_sim/NoC_sim.h"
 #include <iomanip>
 
 

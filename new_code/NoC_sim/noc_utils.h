@@ -13,6 +13,7 @@
 #include <unordered_set>
 #include <unordered_map>
 #include <algorithm>
+#include "utils/bufferAddr.h"
 
 namespace LLM_SIM_NOC {
 
@@ -59,7 +60,7 @@ namespace LLM_SIM_NOC {
     struct Payload_t {
         Payload_t() {};
         std::vector<T> data;
-        std::vector<int> buffer_ids;
+        BufferAddrPtr_t dst_addr_ptr;
     };
     
     template <typename T>
@@ -67,7 +68,7 @@ namespace LLM_SIM_NOC {
         Packet_t() {};
         Payload_t<T> payload;
         int src_id;
-        std::vector<int> dst_ids;
+        std::vector<int> dst_ids; // dst core ids
         int flit_size;
         CastType cast_type;
     };

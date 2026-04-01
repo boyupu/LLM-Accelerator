@@ -13,12 +13,12 @@
 #include <systemc.h>
 
 // #include "Router.h"
-#include "noc_param.h"
-#include "noc_utils.h"
-#include "NoCLat.h"
-#include "RouteAlgo.h"
-#include "buffer.h"
-#include "fifo.h"
+#include "NoC_sim/noc_param.h"
+#include "NoC_sim/noc_utils.h"
+#include "NoC_sim/NoCLat.h"
+#include "NoC_sim/RouteAlgo.h"
+#include "utils/buffer.h"
+#include "utils/fifo.h"
 
 /*
  * NoC Simulator for LLM workloads
