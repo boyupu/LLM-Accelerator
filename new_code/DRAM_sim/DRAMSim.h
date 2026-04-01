@@ -20,7 +20,7 @@ class DRAMSim: public sc_module {
         DRAMSim(sc_module_name name, const int num_src = LLM_SIM_DRAM::NUM_SRC);
         // IO ports
         sc_in_clk clk;
-        sc_vector<buffer<LLM_SIM_DRAM::DRAMReq_t<T>>> dram_in;
+        sc_vector<buffer_in<LLM_SIM_DRAM::DRAMReq_t<T>>> dram_in;
         sc_vector<fifo<LLM_SIM_DRAM::DRAMReq_t<T>>> dram_out;
     private:
         const int NUM_SRC_;
