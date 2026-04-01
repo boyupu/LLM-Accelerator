@@ -16,6 +16,7 @@
 #include "Core/MainCtrl/Decoder/NoCDec/NoCDec.h"
 #include "Core/MainCtrl/Decoder/DRAMDec/DRAMDec.h"
 
+using namespace LLM_SIM_INST;
 
 class Decoder {
     public:
