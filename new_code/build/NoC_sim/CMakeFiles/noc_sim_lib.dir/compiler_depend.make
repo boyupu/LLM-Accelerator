@@ -4,6 +4,7 @@
 NoC_sim/CMakeFiles/noc_sim_lib.dir/NoCLat.cpp.o: /home/nidhogg/CBI/new_code/NoC_sim/NoCLat.cpp \
   /home/nidhogg/CBI/new_code/NoC_sim/NoCLat.h \
   /home/nidhogg/CBI/new_code/NoC_sim/noc_utils.h \
+  /home/nidhogg/CBI/new_code/utils/bufferAddr.h \
   /home/nidhogg/systemc/include/sysc/communication/sc_buffer.h \
   /home/nidhogg/systemc/include/sysc/communication/sc_clock.h \
   /home/nidhogg/systemc/include/sysc/communication/sc_clock_ports.h \
@@ -335,13 +336,22 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/NoCLat.cpp.o: /home/nidhogg/CBI/new_code/NoC_
   /usr/include/x86_64-linux-gnu/bits/pthreadtypes-arch.h \
   /usr/include/x86_64-linux-gnu/bits/pthreadtypes.h \
   /usr/include/x86_64-linux-gnu/bits/sched.h \
+  /usr/include/x86_64-linux-gnu/bits/select-decl.h \
   /usr/include/x86_64-linux-gnu/bits/select.h \
+  /usr/include/x86_64-linux-gnu/bits/select2.h \
   /usr/include/x86_64-linux-gnu/bits/setjmp.h \
   /usr/include/x86_64-linux-gnu/bits/stdint-intn.h \
   /usr/include/x86_64-linux-gnu/bits/stdint-least.h \
   /usr/include/x86_64-linux-gnu/bits/stdint-uintn.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio2-decl.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio2.h \
   /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \
+  /usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h \
   /usr/include/x86_64-linux-gnu/bits/stdlib-float.h \
+  /usr/include/x86_64-linux-gnu/bits/stdlib.h \
+  /usr/include/x86_64-linux-gnu/bits/string_fortified.h \
+  /usr/include/x86_64-linux-gnu/bits/strings_fortified.h \
   /usr/include/x86_64-linux-gnu/bits/struct_mutex.h \
   /usr/include/x86_64-linux-gnu/bits/struct_rwlock.h \
   /usr/include/x86_64-linux-gnu/bits/thread-shared-types.h \
@@ -380,6 +390,8 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/NoCLat.cpp.o: /home/nidhogg/CBI/new_code/NoC_
   /usr/include/x86_64-linux-gnu/bits/waitflags.h \
   /usr/include/x86_64-linux-gnu/bits/waitstatus.h \
   /usr/include/x86_64-linux-gnu/bits/wchar.h \
+  /usr/include/x86_64-linux-gnu/bits/wchar2-decl.h \
+  /usr/include/x86_64-linux-gnu/bits/wchar2.h \
   /usr/include/x86_64-linux-gnu/bits/wctype-wchar.h \
   /usr/include/x86_64-linux-gnu/bits/wordsize.h \
   /usr/include/x86_64-linux-gnu/bits/xopen_lim.h \
@@ -415,6 +427,7 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/NoC_sim.cpp.o: /home/nidhogg/CBI/new_code/NoC
   /home/nidhogg/CBI/new_code/NoC_sim/noc_param.h \
   /home/nidhogg/CBI/new_code/NoC_sim/noc_utils.h \
   /home/nidhogg/CBI/new_code/utils/buffer.h \
+  /home/nidhogg/CBI/new_code/utils/bufferAddr.h \
   /home/nidhogg/CBI/new_code/utils/fifo.h \
   /home/nidhogg/systemc/include/sysc/communication/sc_buffer.h \
   /home/nidhogg/systemc/include/sysc/communication/sc_clock.h \
@@ -758,13 +771,22 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/NoC_sim.cpp.o: /home/nidhogg/CBI/new_code/NoC
   /usr/include/x86_64-linux-gnu/bits/pthreadtypes-arch.h \
   /usr/include/x86_64-linux-gnu/bits/pthreadtypes.h \
   /usr/include/x86_64-linux-gnu/bits/sched.h \
+  /usr/include/x86_64-linux-gnu/bits/select-decl.h \
   /usr/include/x86_64-linux-gnu/bits/select.h \
+  /usr/include/x86_64-linux-gnu/bits/select2.h \
   /usr/include/x86_64-linux-gnu/bits/setjmp.h \
   /usr/include/x86_64-linux-gnu/bits/stdint-intn.h \
   /usr/include/x86_64-linux-gnu/bits/stdint-least.h \
   /usr/include/x86_64-linux-gnu/bits/stdint-uintn.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio2-decl.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio2.h \
   /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \
+  /usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h \
   /usr/include/x86_64-linux-gnu/bits/stdlib-float.h \
+  /usr/include/x86_64-linux-gnu/bits/stdlib.h \
+  /usr/include/x86_64-linux-gnu/bits/string_fortified.h \
+  /usr/include/x86_64-linux-gnu/bits/strings_fortified.h \
   /usr/include/x86_64-linux-gnu/bits/struct_mutex.h \
   /usr/include/x86_64-linux-gnu/bits/struct_rwlock.h \
   /usr/include/x86_64-linux-gnu/bits/thread-shared-types.h \
@@ -803,6 +825,8 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/NoC_sim.cpp.o: /home/nidhogg/CBI/new_code/NoC
   /usr/include/x86_64-linux-gnu/bits/waitflags.h \
   /usr/include/x86_64-linux-gnu/bits/waitstatus.h \
   /usr/include/x86_64-linux-gnu/bits/wchar.h \
+  /usr/include/x86_64-linux-gnu/bits/wchar2-decl.h \
+  /usr/include/x86_64-linux-gnu/bits/wchar2.h \
   /usr/include/x86_64-linux-gnu/bits/wctype-wchar.h \
   /usr/include/x86_64-linux-gnu/bits/wordsize.h \
   /usr/include/x86_64-linux-gnu/bits/xopen_lim.h \
@@ -836,6 +860,7 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/NoC_sim.cpp.o: /home/nidhogg/CBI/new_code/NoC
 NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/NoC_sim/RouteAlgo.cpp \
   /home/nidhogg/CBI/new_code/NoC_sim/RouteAlgo.h \
   /home/nidhogg/CBI/new_code/NoC_sim/noc_utils.h \
+  /home/nidhogg/CBI/new_code/utils/bufferAddr.h \
   /home/nidhogg/systemc/include/sysc/communication/sc_buffer.h \
   /home/nidhogg/systemc/include/sysc/communication/sc_clock.h \
   /home/nidhogg/systemc/include/sysc/communication/sc_clock_ports.h \
@@ -1167,13 +1192,22 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/N
   /usr/include/x86_64-linux-gnu/bits/pthreadtypes-arch.h \
   /usr/include/x86_64-linux-gnu/bits/pthreadtypes.h \
   /usr/include/x86_64-linux-gnu/bits/sched.h \
+  /usr/include/x86_64-linux-gnu/bits/select-decl.h \
   /usr/include/x86_64-linux-gnu/bits/select.h \
+  /usr/include/x86_64-linux-gnu/bits/select2.h \
   /usr/include/x86_64-linux-gnu/bits/setjmp.h \
   /usr/include/x86_64-linux-gnu/bits/stdint-intn.h \
   /usr/include/x86_64-linux-gnu/bits/stdint-least.h \
   /usr/include/x86_64-linux-gnu/bits/stdint-uintn.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio2-decl.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio2.h \
   /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \
+  /usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h \
   /usr/include/x86_64-linux-gnu/bits/stdlib-float.h \
+  /usr/include/x86_64-linux-gnu/bits/stdlib.h \
+  /usr/include/x86_64-linux-gnu/bits/string_fortified.h \
+  /usr/include/x86_64-linux-gnu/bits/strings_fortified.h \
   /usr/include/x86_64-linux-gnu/bits/struct_mutex.h \
   /usr/include/x86_64-linux-gnu/bits/struct_rwlock.h \
   /usr/include/x86_64-linux-gnu/bits/thread-shared-types.h \
@@ -1212,6 +1246,8 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/N
   /usr/include/x86_64-linux-gnu/bits/waitflags.h \
   /usr/include/x86_64-linux-gnu/bits/waitstatus.h \
   /usr/include/x86_64-linux-gnu/bits/wchar.h \
+  /usr/include/x86_64-linux-gnu/bits/wchar2-decl.h \
+  /usr/include/x86_64-linux-gnu/bits/wchar2.h \
   /usr/include/x86_64-linux-gnu/bits/wctype-wchar.h \
   /usr/include/x86_64-linux-gnu/bits/wordsize.h \
   /usr/include/x86_64-linux-gnu/bits/xopen_lim.h \
@@ -1250,8 +1286,6 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/N
 /usr/include/c++/13/locale:
 
 /usr/include/c++/13/bits/stl_map.h:
-
-/usr/include/c++/13/bits/quoted_string.h:
 
 /home/nidhogg/CBI/new_code/utils/fifo.h:
 
@@ -1307,10 +1341,6 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/N
 
 /usr/include/x86_64-linux-gnu/bits/types/locale_t.h:
 
-/usr/include/x86_64-linux-gnu/bits/types/struct___jmp_buf_tag.h:
-
-/usr/include/x86_64-linux-gnu/bits/types/clockid_t.h:
-
 /usr/lib/gcc/x86_64-linux-gnu/13/include/syslimits.h:
 
 /usr/include/x86_64-linux-gnu/bits/types/clock_t.h:
@@ -1329,11 +1359,27 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/N
 
 /usr/include/x86_64-linux-gnu/bits/struct_rwlock.h:
 
+/usr/include/x86_64-linux-gnu/bits/strings_fortified.h:
+
+/usr/include/x86_64-linux-gnu/bits/string_fortified.h:
+
 /usr/include/x86_64-linux-gnu/bits/stdlib-float.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/struct___jmp_buf_tag.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/clockid_t.h:
+
+/usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h:
 
 /usr/include/x86_64-linux-gnu/bits/timex.h:
 
 /usr/include/x86_64-linux-gnu/bits/stdio_lim.h:
+
+/usr/include/c++/13/bits/quoted_string.h:
+
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:
+
+/usr/include/x86_64-linux-gnu/bits/stdio.h:
 
 /usr/include/x86_64-linux-gnu/c++/13/bits/gthr-default.h:
 
@@ -1364,6 +1410,8 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/N
 /usr/include/x86_64-linux-gnu/bits/libm-simd-decl-stubs.h:
 
 /usr/include/x86_64-linux-gnu/bits/libc-header-start.h:
+
+/usr/include/x86_64-linux-gnu/bits/wchar2.h:
 
 /usr/include/x86_64-linux-gnu/bits/fp-logb.h:
 
@@ -1461,7 +1509,7 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/N
 
 /usr/include/c++/13/queue:
 
-/usr/include/c++/13/bits/uses_allocator_args.h:
+/usr/include/c++/13/pstl/pstl_config.h:
 
 /usr/include/x86_64-linux-gnu/bits/long-double.h:
 
@@ -1579,6 +1627,18 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/N
 
 /home/nidhogg/systemc/include/sysc/datatypes/int/sc_uint.h:
 
+/home/nidhogg/systemc/include/sysc/kernel/sc_stage_callback_if.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/wint_t.h:
+
+/usr/include/c++/13/limits:
+
+/home/nidhogg/systemc/include/sysc/datatypes/int/sc_signed_ops.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h:
+
+/home/nidhogg/systemc/include/sysc/datatypes/bit/sc_bit_ids.h:
+
 /usr/include/c++/13/bit:
 
 /usr/include/c++/13/bits/allocated_ptr.h:
@@ -1594,18 +1654,6 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/N
 /usr/include/endian.h:
 
 /home/nidhogg/systemc/include/sysc/communication/sc_signal_resolved_ports.h:
-
-/home/nidhogg/systemc/include/sysc/datatypes/misc/sc_value_base.h:
-
-/usr/include/c++/13/bits/memoryfwd.h:
-
-/home/nidhogg/systemc/include/sysc/communication/sc_signal_rv_ports.h:
-
-/usr/include/c++/13/bits/invoke.h:
-
-/usr/include/x86_64-linux-gnu/bits/cpu-set.h:
-
-/home/nidhogg/systemc/include/sysc/communication/sc_stub.h:
 
 /home/nidhogg/systemc/include/sysc/communication/sc_signal.h:
 
@@ -1647,29 +1695,13 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/N
 
 /home/nidhogg/systemc/include/sysc/datatypes/fx/scfx_ieee.h:
 
-/usr/include/c++/13/bits/new_allocator.h:
-
-/usr/include/c++/13/bits/stl_uninitialized.h:
-
 /home/nidhogg/systemc/include/sysc/communication/sc_interface.h:
 
 /usr/include/x86_64-linux-gnu/c++/13/bits/basic_file.h:
 
 /home/nidhogg/systemc/include/sysc/utils/sc_list.h:
 
-/home/nidhogg/systemc/include/sysc/communication/sc_host_mutex.h:
-
 /home/nidhogg/systemc/include/sysc/datatypes/fx/sc_fx_ids.h:
-
-/usr/include/c++/13/cstdint:
-
-/home/nidhogg/CBI/new_code/NoC_sim/NoCLat.cpp:
-
-/home/nidhogg/systemc/include/sysc/communication/sc_signal_ifs.h:
-
-/usr/include/x86_64-linux-gnu/bits/types/error_t.h:
-
-/usr/include/c++/13/bits/hashtable.h:
 
 /home/nidhogg/systemc/include/sysc/communication/sc_semaphore.h:
 
@@ -1682,6 +1714,32 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/N
 /home/nidhogg/systemc/include/sysc/datatypes/int/sc_signed.h:
 
 /usr/include/c++/13/cerrno:
+
+/usr/include/c++/13/cstdint:
+
+/home/nidhogg/CBI/new_code/NoC_sim/NoCLat.cpp:
+
+/home/nidhogg/systemc/include/sysc/communication/sc_signal_ifs.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/error_t.h:
+
+/usr/include/c++/13/bits/hashtable.h:
+
+/home/nidhogg/systemc/include/sysc/datatypes/misc/sc_value_base.h:
+
+/usr/include/c++/13/bits/memoryfwd.h:
+
+/home/nidhogg/systemc/include/sysc/communication/sc_signal_rv_ports.h:
+
+/usr/include/c++/13/bits/invoke.h:
+
+/usr/include/x86_64-linux-gnu/bits/cpu-set.h:
+
+/home/nidhogg/systemc/include/sysc/communication/sc_stub.h:
+
+/home/nidhogg/systemc/include/sysc/communication/sc_host_mutex.h:
+
+/home/nidhogg/CBI/new_code/utils/bufferAddr.h:
 
 /usr/include/x86_64-linux-gnu/c++/13/bits/c++locale.h:
 
@@ -1771,9 +1829,9 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/N
 
 /usr/include/c++/13/bits/unordered_map.h:
 
-/home/nidhogg/CBI/new_code/NoC_sim/NoCLat.h:
+/usr/include/x86_64-linux-gnu/bits/select-decl.h:
 
-/usr/include/c++/13/pstl/pstl_config.h:
+/home/nidhogg/CBI/new_code/NoC_sim/NoCLat.h:
 
 /home/nidhogg/systemc/include/sysc/utils/sc_string_view.h:
 
@@ -1788,18 +1846,6 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/N
 /home/nidhogg/systemc/include/sysc/communication/sc_communication_ids.h:
 
 /usr/include/c++/13/ext/type_traits.h:
-
-/home/nidhogg/systemc/include/sysc/kernel/sc_stage_callback_if.h:
-
-/usr/include/x86_64-linux-gnu/bits/types/wint_t.h:
-
-/usr/include/c++/13/limits:
-
-/home/nidhogg/systemc/include/sysc/datatypes/int/sc_signed_ops.h:
-
-/usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h:
-
-/home/nidhogg/systemc/include/sysc/datatypes/bit/sc_bit_ids.h:
 
 /home/nidhogg/systemc/include/sysc/communication/sc_fifo.h:
 
@@ -1823,13 +1869,11 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/N
 
 /home/nidhogg/systemc/include/sysc/datatypes/bit/sc_bit_proxies.h:
 
+/usr/include/x86_64-linux-gnu/bits/stdlib.h:
+
 /home/nidhogg/systemc/include/sysc/utils/sc_mempool.h:
 
 /home/nidhogg/systemc/include/sysc/datatypes/int/sc_unsigned_inlines.h:
-
-/usr/include/c++/13/bits/atomic_base.h:
-
-/home/nidhogg/systemc/include/sysc/datatypes/bit/sc_lv.h:
 
 /usr/include/c++/13/istream:
 
@@ -1875,6 +1919,16 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/N
 
 /home/nidhogg/systemc/include/sysc/kernel/sc_ver.h:
 
+/home/nidhogg/systemc/include/sysc/datatypes/bit/sc_lv.h:
+
+/usr/include/c++/13/bits/atomic_base.h:
+
+/usr/include/c++/13/bits/stl_uninitialized.h:
+
+/usr/include/c++/13/bits/new_allocator.h:
+
+/usr/include/c++/13/bits/uses_allocator_args.h:
+
 /usr/include/c++/13/bits/atomic_lockfree_defines.h:
 
 /usr/include/c++/13/bits/basic_ios.h:
@@ -1904,6 +1958,8 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/N
 /usr/include/x86_64-linux-gnu/bits/uio_lim.h:
 
 /usr/include/c++/13/bits/stream_iterator.h:
+
+/usr/include/x86_64-linux-gnu/bits/wchar2-decl.h:
 
 /usr/include/c++/13/bits/erase_if.h:
 
@@ -1976,6 +2032,8 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/N
 /usr/include/c++/13/bits/predefined_ops.h:
 
 /usr/include/c++/13/iosfwd:
+
+/usr/include/x86_64-linux-gnu/bits/stdio2-decl.h:
 
 /usr/include/c++/13/bits/ptr_traits.h:
 
@@ -2056,6 +2114,8 @@ NoC_sim/CMakeFiles/noc_sim_lib.dir/RouteAlgo.cpp.o: /home/nidhogg/CBI/new_code/N
 /usr/include/c++/13/ext/atomicity.h:
 
 /usr/include/c++/13/climits:
+
+/usr/include/x86_64-linux-gnu/bits/select2.h:
 
 /usr/include/c++/13/cmath:
 

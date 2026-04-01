@@ -6,5 +6,5 @@ CXX_DEFINES =
 
 CXX_INCLUDES = -I/home/nidhogg/CBI/new_code -I/home/nidhogg/systemc/include -I/home/nidhogg/CBI/new_code/utils -I/home/nidhogg/CBI/new_code/NoC_sim -I/home/nidhogg/CBI/new_code/NoC_sim/../utils
 
-CXX_FLAGS = -g -O0 -Wall -Wextra -std=gnu++17
+CXX_FLAGS = -O3 -DNDEBUG -std=gnu++17
 

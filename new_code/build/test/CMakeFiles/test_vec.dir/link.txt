@@ -1,1 +1,1 @@
-/usr/bin/c++ -g -O0 -Wall -Wextra CMakeFiles/test_vec.dir/test_vec.cpp.o -o ../bin/test_vec  -Wl,-rpath,/home/nidhogg/systemc/lib ../Core/libcore_lib.a /home/nidhogg/systemc/lib/libsystemc.so 
+/usr/bin/c++ -O3 -DNDEBUG CMakeFiles/test_vec.dir/test_vec.cpp.o -o ../bin/test_vec  -Wl,-rpath,/home/nidhogg/systemc/lib ../Core/libcore_lib.a /home/nidhogg/systemc/lib/libsystemc.so 

@@ -16,6 +16,7 @@
 #include "utils/Data.h"
 #include "utils/bufferAddr.h"
 #include "utils/busyState.h"
+#include "utils/TransChannel.h"
 // #include "DMAOp.h"
 
 
@@ -36,16 +37,18 @@ class DMA: public sc_module {
         // 內部追蹤表，由 run() 每 cycle sync 至 dma_busy
         std::unordered_map<int, LLM_SIM_INST::DMAInstPtr_t> channel_map;
         sc_semaphore sem;
-        // Per-channel finish signals (長度 NUM_MAX_CHANNEL)
-        // channel_thread 寫入 ch_fin_[channel_id]，run() 每 cycle 讀取
-        // SC_MANY_WRITERS: 不同時間點不同 sc_spawn thread 複用同一 channel_id 的 slot
-        sc_vector<sc_signal<bool, SC_MANY_WRITERS>> ch_fin_;
-        // Pending external writes —— channel_thread 存入，run() 每個 clk 統一 flush 至 out_bufs
-        // （避免多個 sc_spawn thread 成為 out_bufs 的 second driver 觸發 E115）
+        // Channel 子模組：每個 channel 各自獨立計算 latency
+        // 每個 channel_proc 永遠只寫自己的 fin/busy port → 不觸發 E115
+        TransChannel* ch_;
+        sc_vector<sc_signal<bool>>     SC_NAMED(start_sig_); // run() 寫，Channel 讀（one-shot pulse）
+        sc_vector<sc_signal<uint64_t>> SC_NAMED(lat_sig_);   // run() 寫，Channel 讀（穩定保持）
+        sc_vector<sc_signal<bool>>     SC_NAMED(fin_sig_);   // Channel 寫，run() 讀（one-cycle pulse）
+        sc_vector<sc_signal<bool>>     SC_NAMED(busy_sig_);  // Channel 寫（DMA 以 channel_map 自行追蹤，此僅供連接）
+        // Pending external writes —— move_buf 存入，run() 每個 clk 統一 flush 至 out_bufs
+        // （run() 是 out_bufs 的唯一 driver，避免 E115）
         struct PendOutWrite { int out_idx; LLM_SIM_DATA::DataPtr_t<T> data; };
         std::vector<PendOutWrite> pend_out_;
         void run();
-        void channel_thread(LLM_SIM_INST::DMAInstPtr_t inst_ptr, int channel_id);
         // helper functions
         void move_buf(const LLM_SIM_INST::DMAInstPtr_t& inst_ptr);
         uint64_t cal_lat(const LLM_SIM_INST::DMAInstPtr_t& inst_ptr) const;

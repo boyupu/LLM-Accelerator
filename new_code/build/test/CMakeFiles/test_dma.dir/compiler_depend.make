@@ -7,6 +7,7 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
   /home/nidhogg/CBI/new_code/Core/DMA/dma_utils.h \
   /home/nidhogg/CBI/new_code/utils/BaseInst.h \
   /home/nidhogg/CBI/new_code/utils/Data.h \
+  /home/nidhogg/CBI/new_code/utils/TransChannel.h \
   /home/nidhogg/CBI/new_code/utils/buffer.h \
   /home/nidhogg/CBI/new_code/utils/bufferAddr.h \
   /home/nidhogg/CBI/new_code/utils/busyState.h \
@@ -341,13 +342,22 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
   /usr/include/x86_64-linux-gnu/bits/pthreadtypes-arch.h \
   /usr/include/x86_64-linux-gnu/bits/pthreadtypes.h \
   /usr/include/x86_64-linux-gnu/bits/sched.h \
+  /usr/include/x86_64-linux-gnu/bits/select-decl.h \
   /usr/include/x86_64-linux-gnu/bits/select.h \
+  /usr/include/x86_64-linux-gnu/bits/select2.h \
   /usr/include/x86_64-linux-gnu/bits/setjmp.h \
   /usr/include/x86_64-linux-gnu/bits/stdint-intn.h \
   /usr/include/x86_64-linux-gnu/bits/stdint-least.h \
   /usr/include/x86_64-linux-gnu/bits/stdint-uintn.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio2-decl.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio2.h \
   /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \
+  /usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h \
   /usr/include/x86_64-linux-gnu/bits/stdlib-float.h \
+  /usr/include/x86_64-linux-gnu/bits/stdlib.h \
+  /usr/include/x86_64-linux-gnu/bits/string_fortified.h \
+  /usr/include/x86_64-linux-gnu/bits/strings_fortified.h \
   /usr/include/x86_64-linux-gnu/bits/struct_mutex.h \
   /usr/include/x86_64-linux-gnu/bits/struct_rwlock.h \
   /usr/include/x86_64-linux-gnu/bits/thread-shared-types.h \
@@ -386,6 +396,8 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
   /usr/include/x86_64-linux-gnu/bits/waitflags.h \
   /usr/include/x86_64-linux-gnu/bits/waitstatus.h \
   /usr/include/x86_64-linux-gnu/bits/wchar.h \
+  /usr/include/x86_64-linux-gnu/bits/wchar2-decl.h \
+  /usr/include/x86_64-linux-gnu/bits/wchar2.h \
   /usr/include/x86_64-linux-gnu/bits/wctype-wchar.h \
   /usr/include/x86_64-linux-gnu/bits/wordsize.h \
   /usr/include/x86_64-linux-gnu/bits/xopen_lim.h \
@@ -421,8 +433,6 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
 
 /usr/lib/gcc/x86_64-linux-gnu/13/include/stdarg.h:
 
-/usr/include/x86_64-linux-gnu/sys/single_threaded.h:
-
 /usr/include/x86_64-linux-gnu/sys/cdefs.h:
 
 /usr/include/x86_64-linux-gnu/gnu/stubs.h:
@@ -457,10 +467,6 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
 
 /usr/include/x86_64-linux-gnu/bits/types/sigset_t.h:
 
-/usr/include/x86_64-linux-gnu/bits/types/struct___jmp_buf_tag.h:
-
-/usr/include/x86_64-linux-gnu/bits/types/clockid_t.h:
-
 /usr/lib/gcc/x86_64-linux-gnu/13/include/syslimits.h:
 
 /usr/include/x86_64-linux-gnu/bits/types/clock_t.h:
@@ -477,11 +483,25 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
 
 /usr/include/x86_64-linux-gnu/bits/struct_rwlock.h:
 
+/usr/include/x86_64-linux-gnu/bits/strings_fortified.h:
+
+/usr/include/x86_64-linux-gnu/bits/string_fortified.h:
+
 /usr/include/x86_64-linux-gnu/bits/stdlib-float.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/struct___jmp_buf_tag.h:
+
+/usr/include/x86_64-linux-gnu/bits/types/clockid_t.h:
+
+/usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h:
 
 /usr/include/x86_64-linux-gnu/bits/timex.h:
 
 /usr/include/x86_64-linux-gnu/bits/stdio_lim.h:
+
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:
+
+/usr/include/x86_64-linux-gnu/bits/stdio.h:
 
 /usr/include/x86_64-linux-gnu/c++/13/bits/gthr-default.h:
 
@@ -494,6 +514,8 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
 /usr/include/x86_64-linux-gnu/bits/time.h:
 
 /usr/include/x86_64-linux-gnu/bits/select.h:
+
+/usr/include/x86_64-linux-gnu/bits/select-decl.h:
 
 /usr/include/x86_64-linux-gnu/bits/pthread_stack_min-dynamic.h:
 
@@ -512,6 +534,8 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
 /usr/include/x86_64-linux-gnu/bits/libm-simd-decl-stubs.h:
 
 /usr/include/x86_64-linux-gnu/bits/libc-header-start.h:
+
+/usr/include/x86_64-linux-gnu/bits/wchar2.h:
 
 /usr/include/x86_64-linux-gnu/bits/fp-logb.h:
 
@@ -615,7 +639,7 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
 
 /usr/include/c++/13/new:
 
-/usr/include/c++/13/bits/basic_string.tcc:
+/usr/include/c++/13/mutex:
 
 /usr/include/c++/13/algorithm:
 
@@ -739,6 +763,12 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
 
 /home/nidhogg/systemc/include/sysc/kernel/sc_ver.h:
 
+/home/nidhogg/systemc/include/sysc/utils/sc_string_view.h:
+
+/home/nidhogg/systemc/include/sysc/datatypes/int/sc_length_param.h:
+
+/usr/include/c++/13/bits/stl_tempbuf.h:
+
 /home/nidhogg/systemc/include/sysc/kernel/sc_spawn.h:
 
 /usr/include/c++/13/bits/alloc_traits.h:
@@ -823,11 +853,53 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
 
 /usr/include/c++/13/bits/cxxabi_forced.h:
 
-/home/nidhogg/systemc/include/sysc/communication/sc_signal_ifs.h:
+/home/nidhogg/systemc/include/sysc/communication/sc_fifo.h:
 
-/usr/include/x86_64-linux-gnu/bits/types/error_t.h:
+/home/nidhogg/systemc/include/sysc/communication/sc_event_queue.h:
 
-/usr/include/c++/13/bits/hashtable.h:
+/usr/include/x86_64-linux-gnu/bits/xopen_lim.h:
+
+/home/nidhogg/systemc/include/sysc/communication/sc_communication_ids.h:
+
+/usr/include/c++/13/ext/type_traits.h:
+
+/usr/include/c++/13/array:
+
+/home/nidhogg/systemc/include/sysc/datatypes/fx/sc_context.h:
+
+/home/nidhogg/systemc/include/sysc/utils/sc_string.h:
+
+/usr/include/c++/13/bits/stl_iterator_base_funcs.h:
+
+/usr/include/asm-generic/errno-base.h:
+
+/usr/include/x86_64-linux-gnu/bits/sched.h:
+
+/home/nidhogg/systemc/include/sysc/datatypes/int/sc_int_ids.h:
+
+/usr/include/x86_64-linux-gnu/bits/mathcalls.h:
+
+/usr/include/c++/13/bits/stl_relops.h:
+
+/home/nidhogg/systemc/include/sysc/kernel/sc_constants.h:
+
+/home/nidhogg/systemc/include/sysc/datatypes/int/sc_biguint.h:
+
+/home/nidhogg/CBI/new_code/Core/DMA/dma_utils.h:
+
+/usr/include/c++/13/bits/sstream.tcc:
+
+/usr/include/c++/13/cwctype:
+
+/home/nidhogg/systemc/include/sysc/datatypes/bit/sc_bit_proxies.h:
+
+/usr/include/x86_64-linux-gnu/bits/stdlib.h:
+
+/home/nidhogg/systemc/include/sysc/utils/sc_mempool.h:
+
+/home/nidhogg/systemc/include/sysc/datatypes/int/sc_unsigned_inlines.h:
+
+/usr/include/c++/13/istream:
 
 /home/nidhogg/systemc/include/sysc/communication/sc_fifo_ifs.h:
 
@@ -869,6 +941,10 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
 
 /usr/include/c++/13/ios:
 
+/home/nidhogg/CBI/new_code/utils/BaseInst.h:
+
+/home/nidhogg/CBI/new_code/utils/busyState.h:
+
 /home/nidhogg/systemc/include/sysc/datatypes/bit/sc_bv_base.h:
 
 /usr/include/c++/13/bits/stl_function.h:
@@ -901,18 +977,6 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
 
 /usr/include/c++/13/bits/stl_construct.h:
 
-/usr/include/x86_64-linux-gnu/bits/mathcalls.h:
-
-/usr/include/c++/13/bits/stl_relops.h:
-
-/home/nidhogg/systemc/include/sysc/kernel/sc_constants.h:
-
-/home/nidhogg/systemc/include/sysc/datatypes/int/sc_biguint.h:
-
-/home/nidhogg/CBI/new_code/utils/busyState.h:
-
-/home/nidhogg/CBI/new_code/utils/BaseInst.h:
-
 /home/nidhogg/systemc/include/sysc/datatypes/int/sc_signed_friends.h:
 
 /usr/include/c++/13/bits/locale_facets.tcc:
@@ -925,43 +989,11 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
 
 /home/nidhogg/systemc/include/sysc/datatypes/fx/scfx_ieee.h:
 
-/home/nidhogg/systemc/include/sysc/communication/sc_fifo.h:
+/home/nidhogg/systemc/include/sysc/communication/sc_signal_ifs.h:
 
-/home/nidhogg/systemc/include/sysc/communication/sc_event_queue.h:
+/usr/include/x86_64-linux-gnu/bits/types/error_t.h:
 
-/usr/include/x86_64-linux-gnu/bits/xopen_lim.h:
-
-/home/nidhogg/systemc/include/sysc/communication/sc_communication_ids.h:
-
-/usr/include/c++/13/ext/type_traits.h:
-
-/usr/include/c++/13/array:
-
-/home/nidhogg/systemc/include/sysc/datatypes/fx/sc_context.h:
-
-/home/nidhogg/systemc/include/sysc/utils/sc_string.h:
-
-/usr/include/c++/13/bits/stl_iterator_base_funcs.h:
-
-/usr/include/asm-generic/errno-base.h:
-
-/usr/include/x86_64-linux-gnu/bits/sched.h:
-
-/home/nidhogg/systemc/include/sysc/datatypes/int/sc_int_ids.h:
-
-/home/nidhogg/CBI/new_code/Core/DMA/dma_utils.h:
-
-/usr/include/c++/13/bits/sstream.tcc:
-
-/usr/include/c++/13/cwctype:
-
-/home/nidhogg/systemc/include/sysc/datatypes/bit/sc_bit_proxies.h:
-
-/home/nidhogg/systemc/include/sysc/utils/sc_mempool.h:
-
-/home/nidhogg/systemc/include/sysc/datatypes/int/sc_unsigned_inlines.h:
-
-/usr/include/c++/13/istream:
+/usr/include/c++/13/bits/hashtable.h:
 
 /home/nidhogg/systemc/include/sysc/datatypes/misc/sc_value_base.h:
 
@@ -997,6 +1029,10 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
 
 /home/nidhogg/systemc/include/sysc/utils/sc_temporary.h:
 
+/usr/include/x86_64-linux-gnu/sys/single_threaded.h:
+
+/home/nidhogg/CBI/new_code/utils/TransChannel.h:
+
 /home/nidhogg/systemc/include/sysc/datatypes/int/sc_big_ops.h:
 
 /usr/include/c++/13/bits/fstream.tcc:
@@ -1009,11 +1045,7 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
 
 /usr/include/c++/13/bits/stl_queue.h:
 
-/home/nidhogg/systemc/include/sysc/utils/sc_string_view.h:
-
-/home/nidhogg/systemc/include/sysc/datatypes/int/sc_length_param.h:
-
-/usr/include/c++/13/bits/stl_tempbuf.h:
+/usr/include/c++/13/bits/basic_string.tcc:
 
 /usr/include/x86_64-linux-gnu/bits/long-double.h:
 
@@ -1070,6 +1102,8 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
 /usr/include/x86_64-linux-gnu/bits/uio_lim.h:
 
 /usr/include/c++/13/bits/stream_iterator.h:
+
+/usr/include/x86_64-linux-gnu/bits/wchar2-decl.h:
 
 /usr/include/c++/13/bits/erase_if.h:
 
@@ -1137,6 +1171,8 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
 
 /usr/include/c++/13/iosfwd:
 
+/usr/include/x86_64-linux-gnu/bits/stdio2-decl.h:
+
 /usr/include/c++/13/bits/ptr_traits.h:
 
 /usr/include/c++/13/tr1/hypergeometric.tcc:
@@ -1191,8 +1227,6 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
 
 /usr/include/c++/13/bits/unique_lock.h:
 
-/usr/include/c++/13/mutex:
-
 /usr/include/c++/13/bits/unordered_set.h:
 
 /usr/include/c++/13/bits/vector.tcc:
@@ -1210,6 +1244,8 @@ test/CMakeFiles/test_dma.dir/test_dma.cpp.o: /home/nidhogg/CBI/new_code/test/tes
 /usr/include/c++/13/ext/atomicity.h:
 
 /usr/include/c++/13/climits:
+
+/usr/include/x86_64-linux-gnu/bits/select2.h:
 
 /usr/include/c++/13/cmath:
 

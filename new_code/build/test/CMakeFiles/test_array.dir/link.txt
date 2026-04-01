@@ -1,1 +1,1 @@
-/usr/bin/c++ -g -O0 -Wall -Wextra CMakeFiles/test_array.dir/test_array.cpp.o -o ../bin/test_array  -Wl,-rpath,/home/nidhogg/systemc/lib ../Core/libcore_lib.a /home/nidhogg/systemc/lib/libsystemc.so 
+/usr/bin/c++ -O3 -DNDEBUG CMakeFiles/test_array.dir/test_array.cpp.o -o ../bin/test_array  -Wl,-rpath,/home/nidhogg/systemc/lib ../Core/libcore_lib.a /home/nidhogg/systemc/lib/libsystemc.so 

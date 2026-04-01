@@ -2,9 +2,11 @@
 
 template <typename T>
 DMA<T>::DMA(sc_module_name name)
-    : sc_module(name),
-      sem(LLM_SIM_DMA::NUM_MAX_CHANNEL),
-      ch_fin_("ch_fin")
+    : sc_module(name), sem(LLM_SIM_DMA::NUM_MAX_CHANNEL),
+      start_sig_("start_sig"),
+      lat_sig_("lat_sig"),
+      fin_sig_("fin_sig"),
+      busy_sig_("busy_sig")
 {
     // in_bufs: DMA sc_in ports — receives data FROM other modules' output/read buffers
     //   layout: [ARRAY::OUT x ARRAY_NUM | VECTOR::OUT x VECTOR_NUM | DRAM::READ x DRAM_NUM | NOC::READ x NOC_NUM]
@@ -19,8 +21,22 @@ DMA<T>::DMA(sc_module_name name)
                 + LLM_SIM_DMA::DRAM_NUM   * LLM_SIM_DMA::DRAM_IN_BUF_NUM
                 + LLM_SIM_DMA::NOC_NUM    * LLM_SIM_DMA::NOC_IN_BUF_NUM);
     other_bufs.resize(LLM_SIM_DMA::DMA_OTHER_BUF_NUM);
-    // ch_fin_: per-channel finish signals (index == channel_id)
-    ch_fin_.init(LLM_SIM_DMA::NUM_MAX_CHANNEL);
+
+    // 初始化內部 signal vectors
+    start_sig_.init(LLM_SIM_DMA::NUM_MAX_CHANNEL);
+    lat_sig_.init(LLM_SIM_DMA::NUM_MAX_CHANNEL);
+    fin_sig_.init(LLM_SIM_DMA::NUM_MAX_CHANNEL);
+    busy_sig_.init(LLM_SIM_DMA::NUM_MAX_CHANNEL);
+
+    // 將 Channel 子模組的 ports 連接至內部 signals
+    ch_ = new TransChannel("ch", LLM_SIM_DMA::NUM_MAX_CHANNEL);
+    ch_->clk(clk);
+    for (int i = 0; i < LLM_SIM_DMA::NUM_MAX_CHANNEL; ++i) {
+        ch_->start[i](start_sig_[i]);
+        ch_->lat_in[i](lat_sig_[i]);
+        ch_->fin[i](fin_sig_[i]);
+        ch_->busy[i](busy_sig_[i]);
+    }
 
     SC_THREAD(run);
     sensitive << clk.pos();
@@ -40,18 +56,17 @@ void DMA<T>::run() {
     dma_busy.write(std::make_shared<LLM_SIM_BUSY::DMABusy_t>());
 
     while(true) {
-        // 只等 clk.posedge，不再使用 pend_event_
         wait(clk.posedge_event());
 
-        // 每個 cycle flush pending external writes（run() 是 out_bufs 的唯一 driver）
-        for (auto& pw : pend_out_)
-            out_bufs[pw.out_idx].write(pw.data);
-        pend_out_.clear();
+        // 清除上一 cycle 發出的 start pulse（run() 是 start_sig_ 的唯一 driver）
+        for (int i = 0; i < LLM_SIM_DMA::NUM_MAX_CHANNEL; ++i)
+            start_sig_[i].write(false);
 
-        // 掃描所有 active channel 的 finish signal
-        // ch_fin_[id] 由 channel_thread 拉高維持一個 cycle，這裡是唯一的讀取點
+        // 偵測完成的 channel：fin_sig_[i] 由 Channel 子模組拉高一個 cycle
+        // run() 讀到後立即呼叫 move_buf（run() 是唯一 caller，不會 E115）
         for (auto it = channel_map.begin(); it != channel_map.end(); ) {
-            if (ch_fin_[it->first].read()) {
+            if (fin_sig_[it->first].read()) {
+                move_buf(it->second);
                 it = channel_map.erase(it);
                 sem.post();
             } else {
@@ -59,13 +74,19 @@ void DMA<T>::run() {
             }
         }
 
+        // move_buf 可能填入 pend_out_（dst 為外部模組時）
+        // 在同一 delta 內立即 flush，使資料與 dma_busy LOW 同一 cycle 對外可見
+        for (auto& pw : pend_out_)
+            out_bufs[pw.out_idx].write(pw.data);
+        pend_out_.clear();
+
         // 將 channel_map 同步至 dma_busy（唯一的寫入點）
         auto cur = std::make_shared<LLM_SIM_BUSY::DMABusy_t>();
         cur->buf_busy_map = channel_map;
         cur->busy = (static_cast<int>(channel_map.size()) >= LLM_SIM_DMA::NUM_MAX_CHANNEL);
         dma_busy.write(cur);
 
-        if(!inst_in.empty() && sem.trywait() == 0) {
+        if (!inst_in.empty() && sem.trywait() == 0) {
             LLM_SIM_INST::DMAInstPtr_t inst;
             inst_in.nb_read(inst);
 
@@ -73,34 +94,20 @@ void DMA<T>::run() {
             while(channel_map.count(channel_id)) ++channel_id;
 
             channel_map[channel_id] = inst;
+            // 發 start pulse 給 Channel 子模組，lat_sig_ 同步設定
+            // Channel 的 channel_proc 在下一個 posedge 採樣到 start=true 後開始計時
+            start_sig_[channel_id].write(true);
+            lat_sig_[channel_id].write(cal_lat(inst));
+
             // 立刻再 sync 一次（新 inst 加入後 busy flag 可能改變）
             auto updated = std::make_shared<LLM_SIM_BUSY::DMABusy_t>();
             updated->buf_busy_map = channel_map;
             updated->busy = (static_cast<int>(channel_map.size()) >= LLM_SIM_DMA::NUM_MAX_CHANNEL);
             dma_busy.write(updated);
-
-            sc_spawn([this, inst, channel_id]() {
-                channel_thread(inst, channel_id);
-            });
         }
     }
 }
 
-template <typename T>
-void DMA<T>::channel_thread(LLM_SIM_INST::DMAInstPtr_t inst_ptr, int channel_id) {
-    const uint64_t latency = cal_lat(inst_ptr);
-    for(uint64_t i = 0; i < latency; ++i)
-        wait(clk.posedge_event());
-
-    // move_buf 會將輸出資料存入 pend_out_，由 run() 在下一個 clk flush 至 out_bufs
-    move_buf(inst_ptr);
-
-    // 將 finish signal 拉高，維持一個 cycle 讓 run() 讀到後釋放 channel
-    ch_fin_[channel_id].write(true);
-    wait(clk.posedge_event());
-    ch_fin_[channel_id].write(false);
-    // thread 結束；channel_map 的清除與 sem.post() 由 run() 負責
-}
 
 
 // moving buffer function
