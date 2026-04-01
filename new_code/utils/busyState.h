@@ -9,6 +9,7 @@
 
 #include "utils/bufferAddr.h"
 #include "utils/BaseInst.h"
+// #include "NoC_sim/noc_utils.h"
 
 namespace LLM_SIM_BUSY {
     class BaseBusy_t {
@@ -25,6 +26,8 @@ namespace LLM_SIM_BUSY {
             }
     };
     using BaseBusyPtr_t = std::shared_ptr<BaseBusy_t>;
+    // sc_trace no-op for sc_in<BaseBusyPtr_t> / sc_out<BaseBusyPtr_t> ports
+    inline void sc_trace(sc_core::sc_trace_file*, const BaseBusyPtr_t&, const std::string&) {}
 
     class ArrayBusy_t : public BaseBusy_t {
         public:
@@ -218,7 +221,9 @@ namespace LLM_SIM_BUSY {
             }
     };
     using DRAMBusyPtr_t = std::shared_ptr<DRAMBusy_t>;
-    class NocBusy_t : public BaseBusy_t { // just a redundant busy state for connecting ports
+
+    // This Busy State type will be used in for compatability with the old version design
+    class NocBusy_t : public BaseBusy_t {
         public:
             explicit NocBusy_t() { busy = false; }
             bool isBusy() const override { return busy; }
@@ -232,6 +237,7 @@ namespace LLM_SIM_BUSY {
             friend inline void sc_trace(sc_core::sc_trace_file* tf, const NocBusy_t& obj, const std::string& name) {
                 sc_core::sc_trace(tf, obj.busy, name + ".busy");
             }
+            LLM_SIM_BUF::BaseAddrPtr_t dst_addr_ptr; // packet dst buffer addr            
     };
     using NocBusyPtr_t = std::shared_ptr<NocBusy_t>;
 }
