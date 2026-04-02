@@ -22,7 +22,6 @@ class DRAMAddr_t {
 using DRAMAddrPtr_t = std::shared_ptr<DRAMAddr_t>;
 
 
-template <typename T>
 class Req_t {
     public:
         Req_t() {}
@@ -35,8 +34,7 @@ class Req_t {
         bool is_read; // true for read request, false for write request      
 };
 
-template <typename T>
-using ReqPtr_t = std::shared_ptr<Req_t<T>>;
+using ReqPtr_t = std::shared_ptr<Req_t>;
 }
 
 #endif

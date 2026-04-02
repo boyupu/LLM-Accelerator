@@ -43,6 +43,7 @@ using TCoreInstPtr_t = std::shared_ptr<TCoreInst_t>;
 
 
 // Inherited classes for different instruction types
+template <typename T>
 class ArrayInst_t : public BaseInst_t {
     public:
     // Enum declared first so it can be used in constructor parameters below
@@ -57,17 +58,19 @@ class ArrayInst_t : public BaseInst_t {
             this->type_ = InstType_t::ARRAY;
         }
         
-        const LLM_SIM_DRAM::ReqPtr_t req_ptr; // optional, only used for ARRAY instructions that directly access DRAM
+        const LLM_SIM_DRAM::ReqPtr_t<T> req_ptr; // optional, only used for ARRAY instructions that directly access DRAM
         const int row;
         const int col;
         const ArrayMode_t mode;
 
         
 };
-using ArrayInstPtr_t = std::shared_ptr<ArrayInst_t>;
+template <typename T>
+using ArrayInstPtr_t = std::shared_ptr<ArrayInst_t<T>>;
 
 
 // VectorInst
+template <typename T>
 class VectorInst_t: public BaseInst_t {
     public:
         // Enum declared first so it can be used in constructor parameters below
@@ -90,12 +93,14 @@ class VectorInst_t: public BaseInst_t {
         // explicit VectorInst_t() { this->type_ = InstType_t::VECTOR; }
         
 };
-using VectorInstPtr_t = std::shared_ptr<VectorInst_t>;
+template <typename T>
+using VectorInstPtr_t = std::shared_ptr<VectorInst_t<T>>;
 
 
 
 // DMAInst 
 // Warning: Integrate DRAM and NoC instruction in this version
+template <typename T>
 class DMAInst_t: public BaseInst_t {
     public:
         explicit DMAInst_t(LLM_SIM_BUF::BaseAddrPtr_t src, LLM_SIM_BUF::BaseAddrPtr_t dst, size_t length, size_t index, bool is_noc=false, bool is_dram=false) : 
@@ -114,9 +119,10 @@ class DMAInst_t: public BaseInst_t {
         const size_t length;
         const bool is_noc;
         const bool is_dram;
-        LLM_SIM_DRAM::ReqPtr_t req_ptr = nullptr; // optional, only used if this DMAInst directly corresponds to a DRAM access and we want to track it with a Req_t
+        LLM_SIM_DRAM::ReqPtr_t<T> req_ptr = nullptr; // optional, only used if this DMAInst directly corresponds to a DRAM access and we want to track it with a Req_t
 };
-using DMAInstPtr_t = std::shared_ptr<DMAInst_t>;
+template <typename T>
+using DMAInstPtr_t = std::shared_ptr<DMAInst_t<T>>;
 
 
 
@@ -127,6 +133,7 @@ using DMAInstPtr_t = std::shared_ptr<DMAInst_t>;
     These instruction types are not used right now
     They may be used in the next version of hardware
 */
+template <typename T>
 class NoCInst_t: public BaseInst_t {
     public:
         explicit NoCInst_t(int src_id, int dst_id, LLM_SIM_BUF::BaseAddrPtr_t src_buf, LLM_SIM_BUF::BaseAddrPtr_t dst_buf) : src_id(src_id), dst_id(dst_id), src_buf(src_buf), dst_buf(dst_buf) { this->type_ = InstType_t::NOC; }
@@ -136,9 +143,10 @@ class NoCInst_t: public BaseInst_t {
         const LLM_SIM_BUF::BaseAddrPtr_t src_buf;
         const LLM_SIM_BUF::BaseAddrPtr_t dst_buf;
 };
-using NoCInstPtr_t = std::shared_ptr<NoCInst_t>;
+template <typename T>
+using NoCInstPtr_t = std::shared_ptr<NoCInst_t<T>>;
 
-
+template <typename T>
 class DRAMInst_t: public BaseInst_t {
     public:
         explicit DRAMInst_t(std::string access_name, size_t length, bool is_read) : access_name(access_name), length(length), is_read(is_read) { this->type_ = InstType_t::DRAM; }
@@ -147,7 +155,8 @@ class DRAMInst_t: public BaseInst_t {
         const size_t length;
         const bool is_read; // true for read, false for write
 };
-using DRAMInstPtr_t = std::shared_ptr<DRAMInst_t>;
+template <typename T>
+using DRAMInstPtr_t = std::shared_ptr<DRAMInst_t<T>>;
 
 }
 
