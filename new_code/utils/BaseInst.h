@@ -6,7 +6,8 @@
 #include <string>
 #include <systemc.h>
 
-#include "bufferAddr.h"
+#include "utils/bufferAddr.h"
+#include "utils/Req.h"
 
 namespace LLM_SIM_INST {
 enum InstType_t{
@@ -56,7 +57,7 @@ class ArrayInst_t : public BaseInst_t {
             this->type_ = InstType_t::ARRAY;
         }
         
-        const std::string access_name;
+        const LLM_SIM_DRAM::ReqPtr_t req_ptr; // optional, only used for ARRAY instructions that directly access DRAM
         const int row;
         const int col;
         const ArrayMode_t mode;
@@ -93,11 +94,16 @@ using VectorInstPtr_t = std::shared_ptr<VectorInst_t>;
 
 
 
-// DMAInst
+// DMAInst 
+// Warning: Integrate DRAM and NoC instruction in this version
 class DMAInst_t: public BaseInst_t {
     public:
-        explicit DMAInst_t(LLM_SIM_BUF::BaseAddrPtr_t src, LLM_SIM_BUF::BaseAddrPtr_t dst, size_t length, size_t index) : 
-        src_ptr(src), dst_ptr(dst), length(length), index(index) {
+        explicit DMAInst_t(LLM_SIM_BUF::BaseAddrPtr_t src, LLM_SIM_BUF::BaseAddrPtr_t dst, size_t length, size_t index, bool is_noc=false, bool is_dram=false) : 
+        src_ptr(src), dst_ptr(dst), length(length), index(index), is_noc(is_noc), is_dram(is_dram) {
+            this->type_ = InstType_t::DMA;
+        }
+        explicit DMAInst_t(LLM_SIM_BUF::BaseAddrPtr_t dst, size_t length, bool is_noc=true, bool is_dram=false) : 
+        dst_ptr(dst), length(length), is_noc(is_noc), is_dram(is_dram) {
             this->type_ = InstType_t::DMA;
         }
         // DMA-specific members and methods
@@ -106,9 +112,21 @@ class DMAInst_t: public BaseInst_t {
         const LLM_SIM_BUF::BaseAddrPtr_t dst_ptr;
         const size_t index;
         const size_t length;
+        const bool is_noc;
+        const bool is_dram;
+        LLM_SIM_DRAM::ReqPtr_t req_ptr = nullptr; // optional, only used if this DMAInst directly corresponds to a DRAM access and we want to track it with a Req_t
 };
 using DMAInstPtr_t = std::shared_ptr<DMAInst_t>;
 
+
+
+
+
+
+/*  
+    These instruction types are not used right now
+    They may be used in the next version of hardware
+*/
 class NoCInst_t: public BaseInst_t {
     public:
         explicit NoCInst_t(int src_id, int dst_id, LLM_SIM_BUF::BaseAddrPtr_t src_buf, LLM_SIM_BUF::BaseAddrPtr_t dst_buf) : src_id(src_id), dst_id(dst_id), src_buf(src_buf), dst_buf(dst_buf) { this->type_ = InstType_t::NOC; }
@@ -129,7 +147,8 @@ class DRAMInst_t: public BaseInst_t {
         const size_t length;
         const bool is_read; // true for read, false for write
 };
-}
+using DRAMInstPtr_t = std::shared_ptr<DRAMInst_t>;
 
+}
 
 #endif
