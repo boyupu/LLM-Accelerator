@@ -26,6 +26,8 @@ class Req_t {
     public:
         Req_t() {}
         Req_t(const std::string& name) : addr_ptr(std::make_shared<DRAMAddr_t>()) { addr_ptr->file_path = name; }
+        Req_t(const std::string& name, uint64_t offset, uint64_t size) : addr_ptr(std::make_shared<DRAMAddr_t>(name, offset, size)) {}
+        Req_t(DRAMAddrPtr_t addr_ptr) : addr_ptr(addr_ptr) {}
         uint64_t tid = 0; // transaction id for tracking request-response pairs
         
         DRAMAddrPtr_t addr_ptr; // address for accessing value
