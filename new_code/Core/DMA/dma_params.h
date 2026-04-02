@@ -4,7 +4,6 @@
 #include <vector>
 #include <string>
 #include <memory>
-#include "Core/DMA/dma_utils.h"
 
 namespace LLM_SIM_DMA {
     // Hardware resources parameters
