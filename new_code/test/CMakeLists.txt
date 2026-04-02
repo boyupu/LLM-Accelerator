@@ -98,6 +98,32 @@ add_custom_target(run_all_tests
     COMMENT "Running all NoCSim test suites..."
 )
 
+# -----------------------------------------------------------------------
+# DRAM Simulator test
+# -----------------------------------------------------------------------
+add_executable(test_dram test_dram.cpp)
+
+target_include_directories(test_dram PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../
+    ${SYSTEMC_INCLUDE_DIR}
+)
+
+target_compile_definitions(test_dram PRIVATE
+    SC_INCLUDE_DYNAMIC_PROCESSES
+    DRAM_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../DRAM_sim/DRAM_data/test_dram"
+)
+
+target_link_libraries(test_dram
+    dram_sim_lib
+    utils_lib
+    ${SYSTEMC_LIBRARY}
+    Threads::Threads
+)
+
+set_target_properties(test_dram PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+
 add_custom_target(run_basic_tests
     COMMAND test_noc basic
     DEPENDS test_noc

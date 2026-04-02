@@ -92,8 +92,9 @@ SC_MODULE(ArrayUnitTB) {
     sc_buffer<ArrayBusyPtr_t>    busy_buf;     // ← dut.array_busy
 
     // sc_fifo ports → sc_fifo
-    sc_fifo<DataPtr_t<float>>    weight_fifo;  // → dut.weight_buf_in
-    sc_fifo<ReqPtr_t<float>>     dram_req_fifo;// ← dut.dram_req_out
+    sc_fifo<DataPtr_t<float>>    weight_fifo;    // → dut.weight_buf_in
+    sc_fifo<ReqPtr_t>            dram_req_fifo;    // ← dut.dram_req_out
+    sc_fifo<DataPtr_t<float>>    dram_write_fifo;  // ← dut.dram_write_out (unused in this test)
 
     // buffer_in port → buffer
     buffer<ArrayInstPtr_t>       inst_buf;     // → dut.inst_in
@@ -108,6 +109,7 @@ SC_MODULE(ArrayUnitTB) {
         : sc_module(nm), clk("clk", 1.0, SC_NS),
           in_buf("in_buf"), out_buf("out_buf"), busy_buf("busy_buf"),
           weight_fifo("weight_fifo", 16), dram_req_fifo("dram_req_fifo", 8),
+          dram_write_fifo("dram_write_fifo", 8),
           inst_buf("inst_buf"),
           dut("dut", 0)  // id = 0
     {
@@ -117,6 +119,7 @@ SC_MODULE(ArrayUnitTB) {
         dut.array_busy(busy_buf);
         dut.weight_buf_in(weight_fifo);
         dut.dram_req_out(dram_req_fifo);
+        dut.dram_write_out(dram_write_fifo);
         dut.inst_in(inst_buf);
 
         SC_THREAD(dram_proxy);
@@ -162,8 +165,13 @@ SC_MODULE(ArrayUnitTB) {
         in_buf.write(in_ptr);
         wait(2, SC_NS);
 
-        // ArrayInst_t(mode, row, col, access_name)
-        auto inst = std::make_shared<ArrayInst_t>(mode, row, col, "tbweight");
+        // ArrayInst_t(mode, row, col, req_ptr) – req_ptr is used to fetch weight data
+        auto addr = std::make_shared<LLM_SIM_DRAM::DRAMAddr_t>(
+            "tbweight", /*offset_bytes=*/0,
+            static_cast<uint64_t>(row * col) * sizeof(float));
+        auto req = std::make_shared<LLM_SIM_DRAM::Req_t>(
+            addr, static_cast<uint64_t>(row * col), /*is_read=*/true);
+        auto inst = std::make_shared<ArrayInst_t>(mode, row, col, req);
         chk(inst_buf.nb_write(inst), "Instruction written to inst_buf");
 
         chk(wait_busy(true),  label + ": array_busy HIGH after inst");

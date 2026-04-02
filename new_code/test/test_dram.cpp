@@ -109,11 +109,11 @@ SC_MODULE(DRAMSim_Testbench) {
 public:
     // ---- channels (owned by testbench) ----
     // Src-0 channels
-    buffer<LLM_SIM_DRAM::ReqPtr_t<float>> req_buf_0;
+    buffer<LLM_SIM_DRAM::ReqPtr_t> req_buf_0;
     fifo<LLM_SIM_DATA::DataPtr_t<float>>  read_fifo_0;   // DRAMSim → TB
     fifo<LLM_SIM_DATA::DataPtr_t<float>>  write_fifo_0;  // TB → DRAMSim
     // Src-1 channels (priority test)
-    buffer<LLM_SIM_DRAM::ReqPtr_t<float>> req_buf_1;
+    buffer<LLM_SIM_DRAM::ReqPtr_t> req_buf_1;
     fifo<LLM_SIM_DATA::DataPtr_t<float>>  read_fifo_1;
     fifo<LLM_SIM_DATA::DataPtr_t<float>>  write_fifo_1;
 
@@ -163,26 +163,26 @@ private:
     // ------------------------------------------------------------------
     // Helper: build a read ReqPtr_t
     // ------------------------------------------------------------------
-    LLM_SIM_DRAM::ReqPtr_t<float> make_read_req(
+    LLM_SIM_DRAM::ReqPtr_t make_read_req(
             const std::string& path, int n_elems, uint64_t tid) {
-        auto req = std::make_shared<LLM_SIM_DRAM::Req_t<float>>();
-        req->is_read  = true;
-        req->len      = static_cast<uint64_t>(n_elems);
-        req->tid      = tid;
-        req->addr_ptr = make_addr(path, n_elems);
+        auto addr = std::make_shared<LLM_SIM_DRAM::DRAMAddr_t>(
+            path, /*offset_bytes=*/0, static_cast<uint64_t>(n_elems) * sizeof(float));
+        auto req = std::make_shared<LLM_SIM_DRAM::Req_t>(
+            addr, static_cast<uint64_t>(n_elems), /*is_read=*/true);
+        req->tid = tid;
         return req;
     }
 
     // ------------------------------------------------------------------
     // Helper: build a write ReqPtr_t
     // ------------------------------------------------------------------
-    LLM_SIM_DRAM::ReqPtr_t<float> make_write_req(
+    LLM_SIM_DRAM::ReqPtr_t make_write_req(
             const std::string& path, int n_elems, uint64_t tid) {
-        auto req = std::make_shared<LLM_SIM_DRAM::Req_t<float>>();
-        req->is_read  = false;
-        req->len      = static_cast<uint64_t>(n_elems);
-        req->tid      = tid;
-        req->addr_ptr = make_addr(path, n_elems);
+        auto addr = std::make_shared<LLM_SIM_DRAM::DRAMAddr_t>(
+            path, /*offset_bytes=*/0, static_cast<uint64_t>(n_elems) * sizeof(float));
+        auto req = std::make_shared<LLM_SIM_DRAM::Req_t>(
+            addr, static_cast<uint64_t>(n_elems), /*is_read=*/false);
+        req->tid = tid;
         return req;
     }
 
