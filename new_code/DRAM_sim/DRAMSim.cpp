@@ -1,99 +1,177 @@
-#include "DRAMSim.h"
+#include "DRAM_sim/DRAMSim.h"
 
-
+// ---------------------------------------------------------------------------
+// Constructor
+// ---------------------------------------------------------------------------
 template <typename T>
-DRAMSim<T>::DRAMSim(sc_module_name name, const int num_src): sc_module(name), NUM_SRC_(num_src) {
-    // initialize DRAM operation latency calculator
-    dram_op_lat_ = new DRAMOpLat();
-    // initialize DRAM priority arbiters
-    dram_read_ = new DRAMRead<T>("DRAMRead");
-    dram_write_ = new DRAMWrite<T>("DRAMWrite");
-    // initialize IO ports
-    dram_in.resize(NUM_SRC_);
-    dram_out.resize(NUM_SRC_);
-    for(int i=0; i<NUM_SRC_; i++) {
-        dram_in[i].init("dram_in_" + std::to_string(i));
-        dram_out[i].init("dram_out_" + std::to_string(i));
-    }
-    // submodules connection
-    for(int i=0; i<NUM_SRC_; i++) {
-        read_in_req_fifos_.push_back(fifo<LLM_SIM_DRAM::DRAMReq_t<T>>("read_in_req_fifo_" + std::to_string(i)));
-        write_in_req_fifos_.push_back(fifo<LLM_SIM_DRAM::DRAMReq_t<T>>("write_in_req_fifo_" + std::to_string(i)));
-        dram_read_->dram_read_ins[i](read_in_req_fifos_[i]);
-        dram_write_->dram_write_ins[i](write_in_req_fifos_[i]);
-    }
-    dram_read_->dram_read_out(read_out_req_fifo_);
-    dram_write_->dram_write_out(write_out_req_fifo_);
+DRAMSim<T>::DRAMSim(sc_module_name name, DataManager<T>* data_manager, const int num_src)
+    : sc_module(name)
+    , NUM_SRC_(num_src)
+    , data_manager_(data_manager)
+    , cycle_count_(0)
+{
+    // initialise port vectors
+    req_port  .init(NUM_SRC_);
+    read_port .init(NUM_SRC_);
+    write_port.init(NUM_SRC_);
 
-    // main threads
-    SC_THREAD(run);
+    // arbiter: clocked, collects incoming requests every rising edge
+    SC_THREAD(arbiter_thread);
     sensitive << clk.pos();
+
+    // processor: event-driven, works through queued requests one at a time
+    SC_THREAD(processor_thread);
 }
 
+// ---------------------------------------------------------------------------
+// insert_sorted
+//   Inserts pr into q so that the deque remains ordered by
+//   (arrival_cycle ASC, src_id ASC) — front element has the highest priority.
+// ---------------------------------------------------------------------------
 template <typename T>
-void DRAMSim<T>::run() {
-    while(true) {
-        wait();
-        // check every src in ports
-        for(size_t src_id=0; src_id < NUM_SRC_; src_id++) {
-            if(!dram_in[src_id].empty()) {
-                auto in_req = dram_in[src_id].nb_read();
-                if(!in_req.is_read) { // go to write channel
-                    write_in_req_fifos_[src_id].nb_write(in_req);
+void DRAMSim<T>::insert_sorted(std::deque<PendingReq>& q, const PendingReq& pr) {
+    auto it = std::find_if(q.begin(), q.end(), [&](const PendingReq& existing) {
+        if (pr.arrival_cycle != existing.arrival_cycle)
+            return pr.arrival_cycle < existing.arrival_cycle;
+        return pr.src_id < existing.src_id;
+    });
+    q.insert(it, pr);
+}
+
+// ---------------------------------------------------------------------------
+// get_dram_latency
+//   Returns the DRAM access latency in clock cycles.
+//   Placeholder: always returns 5. Update this function for accurate timing.
+// ---------------------------------------------------------------------------
+template <typename T>
+uint64_t DRAMSim<T>::get_dram_latency() const {
+    return 5;
+}
+
+// ---------------------------------------------------------------------------
+// arbiter_thread
+//   Triggered every rising clock edge. Scans all req_port[i] for new
+//   requests and enqueues them into the appropriate priority-sorted deque.
+// ---------------------------------------------------------------------------
+template <typename T>
+void DRAMSim<T>::arbiter_thread() {
+    while (true) {
+        wait(); // wait for rising clock edge
+        ++cycle_count_;
+
+        bool got_new = false;
+        for (int i = 0; i < NUM_SRC_; ++i) {
+            LLM_SIM_DRAM::ReqPtr_t<T> req;
+            if (req_port[i].nb_read(req)) {
+                PendingReq pr{cycle_count_, i, req};
+                if (req->is_read) {
+                    insert_sorted(read_queue_, pr);
+                } else {
+                    insert_sorted(write_queue_, pr);
                 }
-                else {// access dram if it's read request
-                    access_dram(in_req);
-                }
+                got_new = true;
             }
-            checking_access();
-            while(!fin_reqs_queue_.empty()) {
-                auto fin_req = fin_reqs_queue_.front();
-                fin_reqs_queue_.pop();
-                if(fin_req.is_read) { // go to read channel
-                    read_in_req_fifos_[src_id].nb_write(fin_req);
-                } else { // if it's write, go to output port directly
-                    dram_out[src_id].nb_write(fin_req);
-                }
-            }
+        }
+
+        if (got_new) {
+            new_req_event_.notify(SC_ZERO_TIME);
         }
     }
 }
 
-
-
-// helper functions
+// ---------------------------------------------------------------------------
+// processor_thread
+//   Processes one request at a time.
+//   Read requests always have higher priority than write requests.
+//   Within the same class, the front of the sorted deque is highest priority.
+// ---------------------------------------------------------------------------
 template <typename T>
-void DRAMSim<T>::access_dram(const LLM_SIM_DRAM::DRAMReq_t<T>& req) {
-    // calculate DRAM operation latency based on the request information such as address, size, and type (read/write)
-    uint64_t op_latency = dram_op_lat_->get_latency(req.addr, req.len, req.is_read);
-    accessing_reqs_[req.tag] = req;
-    req_issue_time_[req.tag] = op_latency;
+void DRAMSim<T>::processor_thread() {
+    while (true) {
+        // sleep until at least one request is available
+        while (read_queue_.empty() && write_queue_.empty()) {
+            wait(new_req_event_);
+        }
+
+        if (!read_queue_.empty()) {
+            PendingReq pr = read_queue_.front();
+            read_queue_.pop_front();
+            do_read(pr);
+        } else {
+            PendingReq pr = write_queue_.front();
+            write_queue_.pop_front();
+            do_write(pr);
+        }
+    }
 }
 
+// ---------------------------------------------------------------------------
+// do_read
+//   1. Fetch data from DataManager using the address in the request.
+//   2. Wait get_dram_latency() clock cycles.
+//   3. Slice the data into chunks of DRAM_BUS_WIDTH elements and push each
+//      chunk through read_port[src_id] (blocking write).
+// ---------------------------------------------------------------------------
 template <typename T>
-void DRAMSim<T>::checking_access() {
-    // check the status of the accessing requests, if the request has been accessed for enough time, then send the request to the output port and remove it from the accessing_reqs_
-    std::vector<uint64_t> completed_reqs;
-    for(auto& [tag, remaining_time] : req_issue_time_) {
-        if(remaining_time > 0) {
-            req_issue_time_[tag]--;
-        } else {
-            completed_reqs.push_back(tag);
-        }
+void DRAMSim<T>::do_read(const PendingReq& pr) {
+    // 1. Read from backing store
+    std::vector<T> data = data_manager_->read_data(pr.req->addr_ptr);
+
+    // 2. Model DRAM access latency
+    const uint64_t latency = get_dram_latency();
+    for (uint64_t c = 0; c < latency; ++c) {
+        wait(clk.posedge_event());
     }
-    for(auto& tag : completed_reqs) {
-        auto req = accessing_reqs_[tag];
-        // modify data in data_storage
-        if(req.is_read) {
-            req.data = dram_data_storage_[req.data_key]; // for read request, get the data from dram_data_storage_; for write request, the data has been stored in dram_data_storage_ when the request is issued
-        } else {
-            dram_data_storage_[req.data_key] = req.data; // for write request, store the data to dram_data_storage_ when the request is issued
-        }
-        
-        fin_reqs_queue_.push(req);
-        accessing_reqs_.erase(tag);
-        req_issue_time_.erase(tag);
+
+    // 3. Send data in bus-width-sized chunks
+    const std::size_t total      = data.size();
+    const std::size_t chunk_elems = static_cast<std::size_t>(LLM_SIM_DRAM::DRAM_BUS_WIDTH);
+    std::size_t offset = 0;
+
+    while (offset < total) {
+        std::size_t end = std::min(offset + chunk_elems, total);
+
+        auto data_ptr = std::make_shared<LLM_SIM_DATA::Data_t<T>>();
+        data_ptr->id    = pr.req->tid;
+        data_ptr->value.assign(data.cbegin() + offset, data.cbegin() + end);
+
+        read_port[pr.src_id].write(data_ptr); // blocks until the downstream FIFO has space
+        offset = end;
     }
+}
+
+// ---------------------------------------------------------------------------
+// do_write
+//   1. Collect ceil(len / DRAM_BUS_WIDTH) data chunks from write_port[src_id]
+//      (each chunk carries up to DRAM_BUS_WIDTH elements).
+//   2. Wait get_dram_latency() clock cycles.
+//   3. Write the aggregated data to the backing store via DataManager.
+// ---------------------------------------------------------------------------
+template <typename T>
+void DRAMSim<T>::do_write(const PendingReq& pr) {
+    const uint64_t chunk_elems = static_cast<uint64_t>(LLM_SIM_DRAM::DRAM_BUS_WIDTH);
+    const uint64_t n_chunks    = (pr.req->len + chunk_elems - 1) / chunk_elems;
+
+    // 1. Collect all data chunks from the source
+    std::vector<T> aggregated;
+    aggregated.reserve(pr.req->len);
+
+    for (uint64_t i = 0; i < n_chunks; ++i) {
+        LLM_SIM_DATA::DataPtr_t<T> data_ptr;
+        write_port[pr.src_id].read(data_ptr); // blocks until a chunk arrives
+        aggregated.insert(aggregated.end(),
+                          data_ptr->value.cbegin(),
+                          data_ptr->value.cend());
+    }
+
+    // 2. Model DRAM write latency
+    const uint64_t latency = get_dram_latency();
+    for (uint64_t c = 0; c < latency; ++c) {
+        wait(clk.posedge_event());
+    }
+
+    // 3. Write to backing store
+    data_manager_->write_data(pr.req->addr_ptr, aggregated);
 }
 
 template class DRAMSim<int>;
