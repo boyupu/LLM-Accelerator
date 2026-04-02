@@ -25,8 +25,9 @@ public:
     sc_vector<sc_out<bool>>    busy;    // busy[i] 從 start 到 fin 結束持續為高
 
     TransChannel(sc_module_name name, int channel_num)
-        : sc_module(name), channel_num_(channel_num),
-          start("start"), lat_in("lat_in"), fin("fin"), busy("busy")
+        : sc_module(name),
+          start("start"), lat_in("lat_in"), fin("fin"), busy("busy"),
+          channel_num_(channel_num)
     {
         start.init(channel_num);
         lat_in.init(channel_num);

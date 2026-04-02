@@ -53,7 +53,7 @@ class ArrayInst_t : public BaseInst_t {
             SV = 3,
             NUM_MODES = 4
         };
-        explicit ArrayInst_t(ArrayMode_t mode, int row, int col, std::string access_name) : mode(mode), row(row), col(col), access_name(access_name) {
+        explicit ArrayInst_t(ArrayMode_t mode, int row, int col, LLM_SIM_DRAM::ReqPtr_t req_ptr) : req_ptr(req_ptr), row(row), col(col), mode(mode) {
             this->type_ = InstType_t::ARRAY;
         }
         
@@ -64,7 +64,6 @@ class ArrayInst_t : public BaseInst_t {
 
         
 };
-template <typename T>
 using ArrayInstPtr_t = std::shared_ptr<ArrayInst_t>;
 
 
@@ -82,7 +81,7 @@ class VectorInst_t: public BaseInst_t {
             MUL = 6,
             NUM_OPS = 7
         };
-        explicit VectorInst_t(VectorMode_t mode, int dim) : mode(mode), dim(dim) {
+        explicit VectorInst_t(VectorMode_t mode, int dim) : dim(dim), mode(mode) {
             this->type_ = InstType_t::VECTOR;
         }
         const int dim;
@@ -99,12 +98,19 @@ using VectorInstPtr_t = std::shared_ptr<VectorInst_t>;
 // Warning: Integrate DRAM and NoC instruction in this version
 class DMAInst_t: public BaseInst_t {
     public:
+        // For DMA Normal instructions that do not directly correspond to DRAM accesses and we do not need to track them with a Req_t, we can use this constructor
         explicit DMAInst_t(LLM_SIM_BUF::BaseAddrPtr_t src, LLM_SIM_BUF::BaseAddrPtr_t dst, size_t length, size_t index, bool is_noc=false, bool is_dram=false) : 
-        src_ptr(src), dst_ptr(dst), length(length), index(index), is_noc(is_noc), is_dram(is_dram) {
+        src_ptr(src), dst_ptr(dst), index(index), length(length), is_noc(is_noc), is_dram(is_dram), req_ptr(nullptr) {
             this->type_ = InstType_t::DMA;
         }
-        explicit DMAInst_t(LLM_SIM_BUF::BaseAddrPtr_t dst, size_t length, bool is_noc=true, bool is_dram=false) : 
-        dst_ptr(dst), length(length), is_noc(is_noc), is_dram(is_dram) {
+        // for DMA instructions that do not directly correspond to NoC access
+        explicit DMAInst_t(LLM_SIM_BUF::BaseAddrPtr_t dst, size_t length, size_t index, bool is_noc=true, bool is_dram=false) : 
+        src_ptr(nullptr), dst_ptr(dst), index(index), length(length), is_noc(is_noc), is_dram(is_dram), req_ptr(nullptr) {
+            this->type_ = InstType_t::DMA;
+        }
+        // For DMA instructions that directly correspond to DRAM accesses and we want to track them with a Req_t, we can use this constructor
+        explicit DMAInst_t(LLM_SIM_DRAM::ReqPtr_t req_ptr, LLM_SIM_BUF::BaseAddrPtr_t dst, size_t index, bool is_noc=false, bool is_dram=true) :
+        src_ptr(nullptr), dst_ptr(dst), index(index), length(req_ptr ? req_ptr->len : 0), is_noc(is_noc), is_dram(is_dram), req_ptr(req_ptr) {
             this->type_ = InstType_t::DMA;
         }
         // DMA-specific members and methods
@@ -115,7 +121,7 @@ class DMAInst_t: public BaseInst_t {
         const size_t length;
         const bool is_noc;
         const bool is_dram;
-        LLM_SIM_DRAM::ReqPtr_t req_ptr = nullptr; // optional, only used if this DMAInst directly corresponds to a DRAM access and we want to track it with a Req_t
+        const LLM_SIM_DRAM::ReqPtr_t req_ptr; // optional, only used if this DMAInst directly corresponds to a DRAM access and we want to track it with a Req_t
 };
 using DMAInstPtr_t = std::shared_ptr<DMAInst_t>;
 
