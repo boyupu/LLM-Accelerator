@@ -236,7 +236,6 @@ SC_MODULE(NoCSim_Testbench) {
                 pkt->payload.data.push_back(pattern);
             }
             
-            sc_time start_time = sc_time_stamp();
             bool injected = false;
             int retry_count = 0;
             const int max_retries = 50;
