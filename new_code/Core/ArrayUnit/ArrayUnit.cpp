@@ -69,11 +69,8 @@ void ArrayUnit<T>::run() {
 }
 
 template <typename T>
-LLM_SIM_DRAM::ReqPtr_t<T> ArrayUnit<T>::packet_req(const LLM_SIM_INST::ArrayInst_t& curr_inst) {
-    auto req = std::make_shared<LLM_SIM_DRAM::Req_t<T>>(curr_inst.access_name);
-    req->is_read = true;
-    req->data.resize(curr_inst.row * curr_inst.col); // signals to DRAM the total elements to fetch
-    return req;
+LLM_SIM_DRAM::ReqPtr_t ArrayUnit<T>::packet_req(const LLM_SIM_INST::ArrayInst_t& curr_inst) {
+    return curr_inst.req_ptr;
 }
 
 template class ArrayUnit<float>;

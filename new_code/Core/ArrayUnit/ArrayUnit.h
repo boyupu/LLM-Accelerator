@@ -26,12 +26,13 @@ class ArrayUnit : public sc_core::sc_module {
         sc_out<LLM_SIM_DATA::DataPtr_t<T>>      out_buf_out;
         sc_fifo_in<LLM_SIM_DATA::DataPtr_t<T>>  weight_buf_in;
         buffer_in<LLM_SIM_INST::ArrayInstPtr_t> inst_in;
-        sc_fifo_out<LLM_SIM_DRAM::ReqPtr_t<T>> dram_req_out;
+        sc_fifo_out<LLM_SIM_DRAM::ReqPtr_t>          dram_req_out;   // send request to DRAM
+        sc_fifo_out<LLM_SIM_DATA::DataPtr_t<T>>        dram_write_out; // send write data to DRAM
         sc_out<LLM_SIM_BUSY::ArrayBusyPtr_t> array_busy;
     private:
         void run();
         const int id_;
-        LLM_SIM_DRAM::ReqPtr_t<T> packet_req(const LLM_SIM_INST::ArrayInst_t& curr_inst);
+        LLM_SIM_DRAM::ReqPtr_t packet_req(const LLM_SIM_INST::ArrayInst_t& curr_inst);
         ArrayOp<T>* array_op;
         LLM_SIM_DATA::Data_t<T> weight_buffer;
 };
