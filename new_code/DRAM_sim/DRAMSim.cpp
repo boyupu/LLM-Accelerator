@@ -61,7 +61,7 @@ void DRAMSim<T>::arbiter_thread() {
 
         bool got_new = false;
         for (int i = 0; i < NUM_SRC_; ++i) {
-            LLM_SIM_DRAM::ReqPtr_t<T> req;
+            LLM_SIM_DRAM::ReqPtr_t req;
             if (req_port[i].nb_read(req)) {
                 PendingReq pr{cycle_count_, i, req};
                 if (req->is_read) {

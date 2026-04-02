@@ -23,7 +23,7 @@ public:
 
     // ---- IO ports ----
     sc_in_clk                                              clk;
-    sc_vector<buffer_in<LLM_SIM_DRAM::ReqPtr_t<T>>>       req_port;   // one per src, receives read/write requests
+    sc_vector<buffer_in<LLM_SIM_DRAM::ReqPtr_t>>          req_port;   // one per src, receives read/write requests
     sc_vector<fifo_out<LLM_SIM_DATA::DataPtr_t<T>>>        read_port;  // one per src, DRAMSim sends read data out
     sc_vector<fifo_in<LLM_SIM_DATA::DataPtr_t<T>>>         write_port; // one per src, DRAMSim receives write data in
 
@@ -34,9 +34,9 @@ private:
 
     // ---- priority-queue entry ----
     struct PendingReq {
-        uint64_t                    arrival_cycle;
-        int                         src_id;
-        LLM_SIM_DRAM::ReqPtr_t<T>  req;
+        uint64_t                   arrival_cycle;
+        int                        src_id;
+        LLM_SIM_DRAM::ReqPtr_t     req;
     };
 
     // Sorted deques: front = highest priority
