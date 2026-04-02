@@ -9,7 +9,6 @@
 #include <fstream>
 #include <systemc.h>
 
-#include "Core/DMA/dma_utils.h"
 #include "Core/DMA/dma_params.h"
 #include "utils/BaseInst.h"
 #include "utils/buffer.h"
@@ -17,7 +16,6 @@
 #include "utils/bufferAddr.h"
 #include "utils/busyState.h"
 #include "utils/TransChannel.h"
-// #include "DMAOp.h"
 
 
 template <typename T>
