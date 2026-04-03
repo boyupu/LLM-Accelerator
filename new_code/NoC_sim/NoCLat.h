@@ -16,7 +16,6 @@ class NoCLat {
         template <typename T>
         std::unordered_map<int, uint64_t> get_latency(const LLM_SIM_NOC::AllOutQ_t& alloutq, const LLM_SIM_NOC::Packet_t<T>& packet, const LLM_SIM_NOC::AllPath_t& allpath) const {
             std::unordered_map<int, uint64_t> latencies;
-            const auto svc = hop_svc_cycle(packet.flit_size);
             const int src_id = packet.src_id;
             // check all unicast paths from the same source
             for(size_t dst_idx = 0; dst_idx < packet.dst_ids.size(); dst_idx++) {
@@ -26,8 +25,8 @@ class NoCLat {
                 uint64_t total_wait = 0;
                 for(const auto& hop: path) { // congestion estimation
                     // Add boundary check for alloutq access
-                    if(hop.curr_id >= 0 && hop.curr_id < alloutq.size() && 
-                       hop.dir >= 0 && hop.dir < alloutq[hop.curr_id].size()) {
+                    if(hop.curr_id >= 0 && static_cast<size_t>(hop.curr_id) < alloutq.size() && 
+                       hop.dir >= 0 && static_cast<size_t>(hop.dir) < alloutq[hop.curr_id].size()) {
                         uint64_t arrival = static_cast<uint64_t>(sc_time_stamp().to_double()) + LLM_SIM_NOC::FLIT_CYCLE;
                         auto finish = port_finish_time(alloutq[hop.curr_id][hop.dir]);
                         auto wait = std::max(arrival, finish) - arrival;

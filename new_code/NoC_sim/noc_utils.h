@@ -21,7 +21,7 @@ namespace LLM_SIM_NOC {
     const int FLIT_CYCLE = 3;
     const int LANES = 8;
     
-    enum DIR { // more direction may be added in the future
+    enum class DIR { // more direction may be added in the future
         E = 0, S = 1, W = 2, N = 3, NUM_DIR = 4, LOCAL = 5
     };
     
@@ -51,7 +51,7 @@ namespace LLM_SIM_NOC {
     using AllPath_t = std::unordered_map<int, LLM_SIM_NOC::Path_t>; // dst_id to path_t
     
     // Packet structures
-    enum CastType {
+    enum class CastType {
         UNICAST,
         MULTICAST
     };

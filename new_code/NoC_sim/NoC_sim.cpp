@@ -41,12 +41,15 @@ void NoCSim<T>::run() {
             }
 
             else if(!this->send_busy[src_num]) { // found but still not send yet
+                bool any_dst_busy = false;
                 for(size_t dst_idx = 0; dst_idx < pending_packets[src_num]->dst_ids.size(); ++dst_idx) {
                     int dst_id = pending_packets[src_num]->dst_ids[dst_idx];
                     if(this->recv_busy[dst_id]) {
-                       continue; 
+                        any_dst_busy = true;
+                        break;
                     }
                 }
+                if(any_dst_busy) continue; // wait until all destinations are free
                 this->send_busy[src_num] = true; // mark src as busy
                 for(size_t dst_idx = 0; dst_idx < pending_packets[src_num]->dst_ids.size(); ++dst_idx) {
                     this->recv_busy[pending_packets[src_num]->dst_ids[dst_idx]] = true; // mark all dst as busy
@@ -111,7 +114,7 @@ template <typename T>
 void NoCSim<T>::insert_alloutq(LLM_SIM_NOC::AllOutQ_t& alloutq, const LLM_SIM_NOC::PathUnion_t& pathunion) {
     for(const auto& [router_id, hop]: pathunion) {
         for(const auto& [dir, dist]: hop.dir_dist) {
-            alloutq[router_id][dir].push({sc_time_stamp().to_double() + LLM_SIM_NOC::FLIT_CYCLE * dist, 0});
+            alloutq[router_id][dir].push({static_cast<uint64_t>(sc_time_stamp().to_double()) + static_cast<uint64_t>(LLM_SIM_NOC::FLIT_CYCLE) * dist, 0});
         }
     }
 }
