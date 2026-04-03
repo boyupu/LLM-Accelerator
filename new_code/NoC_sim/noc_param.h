@@ -1,7 +1,7 @@
 #ifndef LLM_SIM_NOC_PARAM_H
 #define LLM_SIM_NOC_PARAM_H
 
-#include "systemc.h"
+#include <systemc.h>
 
 namespace LLM_SIM_NOC {
     constexpr int NODE_NUM = 64;      // Total number of nodes (8x8 mesh)

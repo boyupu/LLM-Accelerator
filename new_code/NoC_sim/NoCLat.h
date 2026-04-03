@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <systemc.h>
 
-#include "noc_utils.h"
+#include "NoC_sim/noc_utils.h"
 
 class NoCLat {
     public:
@@ -26,14 +26,14 @@ class NoCLat {
                 for(const auto& hop: path) { // congestion estimation
                     // Add boundary check for alloutq access
                     if(hop.curr_id >= 0 && static_cast<size_t>(hop.curr_id) < alloutq.size() && 
-                       hop.dir >= 0 && static_cast<size_t>(hop.dir) < alloutq[hop.curr_id].size()) {
+                       static_cast<int>(hop.dir) >= 0 && static_cast<size_t>(hop.dir) < alloutq[hop.curr_id].size()) {
                         uint64_t arrival = static_cast<uint64_t>(sc_time_stamp().to_double()) + LLM_SIM_NOC::FLIT_CYCLE;
-                        auto finish = port_finish_time(alloutq[hop.curr_id][hop.dir]);
+                        auto finish = port_finish_time(alloutq[hop.curr_id][static_cast<size_t>(hop.dir)]);
                         auto wait = std::max(arrival, finish) - arrival;
                         total_wait += wait;
                     } else {
                         std::cerr << "[ERROR] Invalid alloutq access: hop.curr_id=" << hop.curr_id 
-                                  << ", hop.dir=" << hop.dir 
+                                  << ", hop.dir=" << static_cast<int>(hop.dir) 
                                   << ", alloutq.size()=" << alloutq.size() << std::endl;
                     }
                 }

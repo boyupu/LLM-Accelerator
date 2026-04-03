@@ -17,7 +17,6 @@
 #include "NoC_sim/noc_utils.h"
 #include "NoC_sim/NoCLat.h"
 #include "NoC_sim/RouteAlgo.h"
-#include "utils/buffer.h"
 #include "utils/fifo.h"
 
 /*
@@ -37,7 +36,7 @@ class NoCSim : public sc_module {
         NoCSim(sc_module_name name);
         // IO ports
         sc_in_clk SC_NAMED(clk);
-        sc_vector<buffer_in<LLM_SIM_NOC::PacketPtr_t<T>>> in_ports;
+        sc_vector<sc_fifo_in<LLM_SIM_NOC::PacketPtr_t<T>>> in_ports;
         sc_vector<fifo_out<LLM_SIM_NOC::PacketPtr_t<T>>> out_fifos;
     
     private:

@@ -12,7 +12,7 @@ NoCSim<T>::NoCSim(sc_module_name name) : sc_module(name) {
     alloutq.clear();
     alloutq.resize(LLM_SIM_NOC::NODE_NUM);
     for(size_t i = 0; i < alloutq.size(); i++) {
-        alloutq[i].resize(LLM_SIM_NOC::NUM_DIR);
+        alloutq[i].resize(static_cast<size_t>(LLM_SIM_NOC::DIR::NUM_DIR));
     }
 
     in_ports.init(LLM_SIM_NOC::NODE_NUM);
@@ -32,7 +32,7 @@ void NoCSim<T>::run() {
         
         for(size_t src_num = 0; src_num < in_ports.size(); ++src_num) {
             if(!this->send_busy[src_num] && pending_packets.find(src_num) == pending_packets.end()) { // if not busy and has packet
-                if(in_ports[src_num].empty())
+                if(in_ports[src_num].num_available() == 0)
                     continue; // no packet to send
                     
                 LLM_SIM_NOC::PacketPtr_t<T> pkt;
@@ -114,7 +114,7 @@ template <typename T>
 void NoCSim<T>::insert_alloutq(LLM_SIM_NOC::AllOutQ_t& alloutq, const LLM_SIM_NOC::PathUnion_t& pathunion) {
     for(const auto& [router_id, hop]: pathunion) {
         for(const auto& [dir, dist]: hop.dir_dist) {
-            alloutq[router_id][dir].push({static_cast<uint64_t>(sc_time_stamp().to_double()) + static_cast<uint64_t>(LLM_SIM_NOC::FLIT_CYCLE) * dist, 0});
+            alloutq[router_id][static_cast<size_t>(dir)].push({static_cast<uint64_t>(sc_time_stamp().to_double()) + static_cast<uint64_t>(LLM_SIM_NOC::FLIT_CYCLE) * dist, 0});
         }
     }
 }

@@ -8,7 +8,7 @@
 #include <unordered_set>
 #include <utility>
 
-#include "noc_utils.h"
+#include "NoC_sim/noc_utils.h"
 
 class RouteAlgo {
 
