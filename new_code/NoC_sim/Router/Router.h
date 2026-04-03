@@ -7,15 +7,15 @@
 #include <queue>
 #include <memory>
 
-#include "noc_utils.h"
+#include "NoC_sim/noc_utils.h"
 #include "noc_param.h"
-#include "fifo.h"
-#include "rdyvld.h"
+#include "utils/fifo.h"
+#include "utils/buffer.h"
+#include "utils/Data.h"
+#include "utils/bufferAddr.h"
+#include "utils/TransChannel.h"
+#include "utils/busyState.h"
 
-namespace LLM_SIM_NOC {
-
-// Forward declaration
-class CongestionModel;
 
 template <typename T>
 class Router : public sc_module {
@@ -25,25 +25,27 @@ class Router : public sc_module {
         // IO PORTS
         // clk and resest signals
         sc_in_clk SC_NAMED(clk);
-        sc_in<bool> SC_NAMED(rst_n);
-        
-        sc_vector<fifo_in<LLM_SIM_NOC::Packet<T>>> SC_NAMED(router_in_packet_fifos, LLM_SIM_NOC::DIR::NUM_DIR);
-        sc_vector<fifo_out<LLM_SIM_NOC::Packet<T>>> SC_NAMED(router_out_packet_fifos, LLM_SIM_NOC::DIR::NUM_DIR);
-        fifo_in<LLM_SIM_NOC::Credit> SC_NAMED(router_in_credit_fifo);
-        fifo_out<LLM_SIM_NOC::Credit> SC_NAMED(router_out_credit_fifo);
-
-
+        // sending ports
+        sc_fifo_in<LLM_SIM_DATA::DataPtr_t<T>> send_in_ports; // from local core
+        sc_fifo_out<LLM_SIM_NOC::PacketPtr_t<T>> send_out_packet; // to NoC
+        // receiving ports
+        fifo_in<LLM_SIM_NOC::PacketPtr_t<T>> recv_in_packet;    // from NoC
+        sc_fifo_out<LLM_SIM_DATA::DataPtr_t<T>> recv_out_ports; // to local core
+        buffer_in<LLM_SIM_INST::NoCInstPtr_t> noc_inst_in;
+        // busy state
+        sc_out<LLM_SIM_BUSY::NoCBusyPtr_t> router_busy;
 
     private:
         const int router_id;
-        double interval_start;
-        double interval_end;
-        double contention_interval;
-
-        void trace_packet();
-        double compute_latency();
+        void send_thread();  // sends Data+NoCInst → Packet to NoC (independent)
+        void recv_thread();  // receives Packet from NoC → Data to local core,
+                             // drives router_busy: dst_addr_ptr during transfer,
+                             // nullptr when idle
+        // helper functions
+        LLM_SIM_NOC::PacketPtr_t<T> data2packet(const LLM_SIM_DATA::DataPtr_t<T>& data_ptr,
+                                                const LLM_SIM_INST::NoCInstPtr_t& inst_ptr);
+        LLM_SIM_DATA::DataPtr_t<T> packet2data(const LLM_SIM_NOC::PacketPtr_t<T>& packet_ptr);
 };
 
-} // namespace LLM_SIM_NOC
 
 #endif
