@@ -223,22 +223,22 @@ namespace LLM_SIM_BUSY {
     using DRAMBusyPtr_t = std::shared_ptr<DRAMBusy_t>;
 
     // This Busy State type will be used in for compatability with the old version design
-    class NocBusy_t : public BaseBusy_t {
+    class NoCBusy_t : public BaseBusy_t {
         public:
-            explicit NocBusy_t() { busy = false; }
+            explicit NoCBusy_t() { busy = false; }
             bool isBusy() const override { return busy; }
             std::shared_ptr<BaseBusy_t> clone() const override {
-                return std::make_shared<NocBusy_t>(*this);
+                return std::make_shared<NoCBusy_t>(*this);
             }
             bool isBusy(LLM_SIM_BUF::BaseAddrPtr_t addr_ptr) const { // it can check every kind of buffer
                 // For simplicity, we assume the NoC is shared by all buffers and any access to NoC causes the whole NoC to be busy. In real design, we can track the busy state of each channel/partition of the NoC separately.
                 return busy;
             }
-            friend inline void sc_trace(sc_core::sc_trace_file* tf, const NocBusy_t& obj, const std::string& name) {
+            friend inline void sc_trace(sc_core::sc_trace_file* tf, const NoCBusy_t& obj, const std::string& name) {
                 sc_core::sc_trace(tf, obj.busy, name + ".busy");
             }
             LLM_SIM_BUF::BaseAddrPtr_t dst_addr_ptr; // packet dst buffer addr            
     };
-    using NocBusyPtr_t = std::shared_ptr<NocBusy_t>;
+    using NoCBusyPtr_t = std::shared_ptr<NoCBusy_t>;
 }
 #endif
