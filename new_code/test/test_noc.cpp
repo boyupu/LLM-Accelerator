@@ -8,7 +8,6 @@
 
 // Use relative paths from build directory
 #include "NoC_sim/NoC_sim.h"
-#include "utils/buffer.h"
 #include "utils/fifo.h"
 
 // Comprehensive NoC Test Module
@@ -20,9 +19,9 @@ SC_MODULE(NoCSim_Testbench) {
     std::shared_ptr<NoCSim<int>> noc_sim;
     std::shared_ptr<NoCSim<float>> noc_sim_float;
     
-    // Input buffers for each node (shared_ptr for better memory management)
-    std::shared_ptr<buffer<LLM_SIM_NOC::PacketPtr_t<int>>> input_buffers[64];
-    std::shared_ptr<buffer<LLM_SIM_NOC::PacketPtr_t<float>>> input_buffers_float[64];
+    // Input fifos for each node (shared_ptr for better memory management)
+    std::shared_ptr<sc_fifo<LLM_SIM_NOC::PacketPtr_t<int>>> input_buffers[64];
+    std::shared_ptr<sc_fifo<LLM_SIM_NOC::PacketPtr_t<float>>> input_buffers_float[64];
     
     // Output FIFOs for each node (shared_ptr for better memory management) 
     std::shared_ptr<fifo<LLM_SIM_NOC::PacketPtr_t<int>>> output_fifos[64];
@@ -43,11 +42,11 @@ SC_MODULE(NoCSim_Testbench) {
         noc_sim->clk(clk);
         noc_sim_float->clk(clk);
         
-        // Initialize and connect input buffers for int
+        // Initialize and connect input fifos for int
         for (int i = 0; i < 64; i++) {
             char buf_name[32];
-            sprintf(buf_name, "input_buffer_%d", i);
-            input_buffers[i] = std::make_shared<buffer<LLM_SIM_NOC::PacketPtr_t<int>>>(buf_name);
+            sprintf(buf_name, "input_fifo_%d", i);
+            input_buffers[i] = std::make_shared<sc_fifo<LLM_SIM_NOC::PacketPtr_t<int>>>(buf_name, 16);
             noc_sim->in_ports[i](*input_buffers[i]);
             
             sprintf(buf_name, "output_fifo_%d", i);
@@ -55,11 +54,11 @@ SC_MODULE(NoCSim_Testbench) {
             noc_sim->out_fifos[i](*output_fifos[i]);
         }
         
-        // Initialize and connect input buffers for float
+        // Initialize and connect input fifos for float
         for (int i = 0; i < 64; i++) {
             char buf_name[32];
-            sprintf(buf_name, "input_buffer_float_%d", i);
-            input_buffers_float[i] = std::make_shared<buffer<LLM_SIM_NOC::PacketPtr_t<float>>>(buf_name);
+            sprintf(buf_name, "input_fifo_float_%d", i);
+            input_buffers_float[i] = std::make_shared<sc_fifo<LLM_SIM_NOC::PacketPtr_t<float>>>(buf_name, 16);
             noc_sim_float->in_ports[i](*input_buffers_float[i]);
             
             sprintf(buf_name, "output_fifo_float_%d", i);
@@ -137,7 +136,7 @@ SC_MODULE(NoCSim_Testbench) {
         pkt->src_id = 0;
         pkt->dst_ids.push_back(63);
         pkt->flit_size = 8;
-        pkt->cast_type = LLM_SIM_NOC::UNICAST;
+        pkt->cast_type = LLM_SIM_NOC::CastType::UNICAST;
         
         for (int i = 0; i < 32; i++) {
             pkt->payload.data.push_back(0xDEADBEEF + i);
@@ -159,7 +158,7 @@ SC_MODULE(NoCSim_Testbench) {
         pkt->dst_ids.push_back(37);
         pkt->dst_ids.push_back(45);
         pkt->flit_size = 16;
-        pkt->cast_type = LLM_SIM_NOC::MULTICAST;
+        pkt->cast_type = LLM_SIM_NOC::CastType::MULTICAST;
         
         for (int i = 0; i < 64; i++) {
             pkt->payload.data.push_back(0xCAFEBABE + i);
@@ -180,7 +179,7 @@ SC_MODULE(NoCSim_Testbench) {
             pkt->src_id = src;
             pkt->dst_ids.push_back(63 - src);
             pkt->flit_size = 4;
-            pkt->cast_type = LLM_SIM_NOC::UNICAST;
+            pkt->cast_type = LLM_SIM_NOC::CastType::UNICAST;
             
             for (int i = 0; i < 16; i++) {
                 pkt->payload.data.push_back((src << 16) | i);
@@ -200,7 +199,7 @@ SC_MODULE(NoCSim_Testbench) {
             pkt->src_id = src;
             pkt->dst_ids.push_back(31);
             pkt->flit_size = 8;
-            pkt->cast_type = LLM_SIM_NOC::UNICAST;
+            pkt->cast_type = LLM_SIM_NOC::CastType::UNICAST;
             
             for (int i = 0; i < 8; i++) {
                 pkt->payload.data.push_back((src << 8) | i);
@@ -226,7 +225,7 @@ SC_MODULE(NoCSim_Testbench) {
             pkt->src_id = 4;
             pkt->dst_ids.push_back(60);
             pkt->flit_size = std::max(4, size / 100);
-            pkt->cast_type = LLM_SIM_NOC::UNICAST;
+            pkt->cast_type = LLM_SIM_NOC::CastType::UNICAST;
             
             pkt->payload.data.clear();
             pkt->payload.data.reserve(size);
@@ -279,7 +278,7 @@ SC_MODULE(NoCSim_Testbench) {
             pkt->src_id = 8;
             pkt->dst_ids.push_back(56);
             pkt->flit_size = std::max(4, size / 50);
-            pkt->cast_type = LLM_SIM_NOC::UNICAST;
+            pkt->cast_type = LLM_SIM_NOC::CastType::UNICAST;
             
             for (int i = 0; i < size; i++) {
                 float value = 3.14159f * i + 2.71828f;
@@ -315,7 +314,7 @@ SC_MODULE(NoCSim_Testbench) {
             pkt->src_id = pair.src;
             pkt->dst_ids.push_back(pair.dst);
             pkt->flit_size = 32;
-            pkt->cast_type = LLM_SIM_NOC::UNICAST;
+            pkt->cast_type = LLM_SIM_NOC::CastType::UNICAST;
             
             for (int i = 0; i < 128; i++) {
                 pkt->payload.data.push_back(0x12345678 + (pair.src << 16) + i);
@@ -338,7 +337,7 @@ SC_MODULE(NoCSim_Testbench) {
             pkt->src_id = src;
             pkt->dst_ids.push_back(dst);
             pkt->flit_size = 16;
-            pkt->cast_type = LLM_SIM_NOC::UNICAST;
+            pkt->cast_type = LLM_SIM_NOC::CastType::UNICAST;
             
             for (int i = 0; i < 64; i++) {
                 pkt->payload.data.push_back((src << 24) | (dst << 16) | i);
@@ -364,7 +363,7 @@ SC_MODULE(NoCSim_Testbench) {
                 pkt->src_id = i * 4;
                 pkt->dst_ids.push_back(60 - (i * 4));
                 pkt->flit_size = 64;
-                pkt->cast_type = LLM_SIM_NOC::UNICAST;
+                pkt->cast_type = LLM_SIM_NOC::CastType::UNICAST;
                 
                 pkt->payload.data.reserve(medium_size);
                 for (int j = 0; j < medium_size; j++) {
