@@ -124,6 +124,32 @@ set_target_properties(test_dram PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
 
+# -----------------------------------------------------------------------
+# Router unit test
+# -----------------------------------------------------------------------
+add_executable(test_router test_router.cpp)
+
+target_include_directories(test_router PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../
+    ${CMAKE_CURRENT_SOURCE_DIR}/../NoC_sim
+    ${SYSTEMC_INCLUDE_DIR}
+)
+
+target_compile_definitions(test_router PRIVATE
+    SC_INCLUDE_DYNAMIC_PROCESSES
+)
+
+target_link_libraries(test_router
+    router_lib
+    utils_lib
+    ${SYSTEMC_LIBRARY}
+    Threads::Threads
+)
+
+set_target_properties(test_router PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+
 add_custom_target(run_basic_tests
     COMMAND test_noc basic
     DEPENDS test_noc
