@@ -19,8 +19,47 @@ DRAMSim<T>::DRAMSim(sc_module_name name, DataManager<T>* data_manager, const int
     SC_THREAD(arbiter_thread);
     sensitive << clk.pos();
 
-    // processor: event-driven, works through queued requests one at a time
-    SC_THREAD(processor_thread);
+    // read and write processors run concurrently; each serialises its own queue
+    SC_THREAD(read_processor_thread);
+    SC_THREAD(write_processor_thread);
+
+    // sole writer to dram_busy_out
+    SC_THREAD(busy_writer_thread);
+}
+
+// ---------------------------------------------------------------------------
+// add_pending_req / remove_pending_req
+// ---------------------------------------------------------------------------
+template <typename T>
+void DRAMSim<T>::add_pending_req(LLM_SIM_DRAM::ReqPtr_t req) {
+    all_pending_reqs_.push_back(req);
+    busy_update_event_.notify(SC_ZERO_TIME);
+}
+
+template <typename T>
+void DRAMSim<T>::remove_pending_req(LLM_SIM_DRAM::ReqPtr_t req) {
+    auto it = std::find(all_pending_reqs_.begin(), all_pending_reqs_.end(), req);
+    if (it != all_pending_reqs_.end())
+        all_pending_reqs_.erase(it);
+    busy_update_event_.notify(SC_ZERO_TIME);
+}
+
+// ---------------------------------------------------------------------------
+// busy_writer_thread
+//   Sole writer to dram_busy_out. Wakes whenever add/remove_pending_req fires
+//   busy_update_event_, rebuilds the DRAMBusy_t snapshot, and writes to port.
+// ---------------------------------------------------------------------------
+template <typename T>
+void DRAMSim<T>::busy_writer_thread() {
+    // Initialise the port before simulation starts
+    dram_busy_out.write(std::make_shared<LLM_SIM_BUSY::DRAMBusy_t>());
+    while (true) {
+        wait(busy_update_event_);
+        auto b = std::make_shared<LLM_SIM_BUSY::DRAMBusy_t>();
+        b->pending_reqs = all_pending_reqs_;
+        b->busy = !all_pending_reqs_.empty();
+        dram_busy_out.write(b);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -66,112 +105,102 @@ void DRAMSim<T>::arbiter_thread() {
                 PendingReq pr{cycle_count_, i, req};
                 if (req->is_read) {
                     insert_sorted(read_queue_, pr);
+                    new_read_event_.notify(SC_ZERO_TIME);
                 } else {
                     insert_sorted(write_queue_, pr);
+                    new_write_event_.notify(SC_ZERO_TIME);
                 }
+                add_pending_req(req);
                 got_new = true;
             }
         }
 
-        if (got_new) {
-            new_req_event_.notify(SC_ZERO_TIME);
-        }
+        if (got_new) { /* events already notified per-queue above */ }
     }
 }
 
 // ---------------------------------------------------------------------------
-// processor_thread
-//   Processes one request at a time.
-//   Read requests always have higher priority than write requests.
-//   Within the same class, the front of the sorted deque is highest priority.
+// read_processor_thread
+//   Processes ONE read request at a time. Concurrent with write_processor_thread.
 // ---------------------------------------------------------------------------
 template <typename T>
-void DRAMSim<T>::processor_thread() {
+void DRAMSim<T>::read_processor_thread() {
     while (true) {
-        // sleep until at least one request is available
-        while (read_queue_.empty() && write_queue_.empty()) {
-            wait(new_req_event_);
-        }
+        while (read_queue_.empty())
+            wait(new_read_event_);
+        PendingReq pr = read_queue_.front();
+        read_queue_.pop_front();
+        do_read(pr);
+    }
+}
 
-        if (!read_queue_.empty()) {
-            PendingReq pr = read_queue_.front();
-            read_queue_.pop_front();
-            do_read(pr);
-        } else {
-            PendingReq pr = write_queue_.front();
-            write_queue_.pop_front();
-            do_write(pr);
-        }
+// ---------------------------------------------------------------------------
+// write_processor_thread
+//   Processes ONE write request at a time. Concurrent with read_processor_thread.
+// ---------------------------------------------------------------------------
+template <typename T>
+void DRAMSim<T>::write_processor_thread() {
+    while (true) {
+        while (write_queue_.empty())
+            wait(new_write_event_);
+        PendingReq pr = write_queue_.front();
+        write_queue_.pop_front();
+        do_write(pr);
     }
 }
 
 // ---------------------------------------------------------------------------
 // do_read
-//   1. Fetch data from DataManager using the address in the request.
-//   2. Wait get_dram_latency() clock cycles.
-//   3. Slice the data into chunks of DRAM_BUS_WIDTH elements and push each
-//      chunk through read_port[src_id] (blocking write).
+//   1. Fetch ALL data from DataManager in one call.
+//   2. Wait get_dram_latency() + data_size / DRAM_BUS_BANDWIDTH clock cycles.
+//   3. Send all data as a single packet via non-blocking write (poll until success).
 // ---------------------------------------------------------------------------
 template <typename T>
 void DRAMSim<T>::do_read(const PendingReq& pr) {
-    // 1. Read from backing store
+    // 1. Read all data from backing store at once
     std::vector<T> data = data_manager_->read_data(pr.req->addr_ptr);
 
-    // 2. Model DRAM access latency
-    const uint64_t latency = get_dram_latency();
-    for (uint64_t c = 0; c < latency; ++c) {
+    // 2. Model DRAM access latency: base + transfer time
+    const uint64_t latency = get_dram_latency()
+                           + static_cast<uint64_t>(data.size())
+                             / static_cast<uint64_t>(LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH);
+    for (uint64_t c = 0; c < latency; ++c)
         wait(clk.posedge_event());
-    }
 
-    // 3. Send data in bus-width-sized chunks
-    const std::size_t total      = data.size();
-    const std::size_t chunk_elems = static_cast<std::size_t>(LLM_SIM_DRAM::DRAM_BUS_WIDTH);
-    std::size_t offset = 0;
+    // 3. Send all data as a single packet via non-blocking write
+    auto data_ptr = std::make_shared<LLM_SIM_DATA::Data_t<T>>();
+    data_ptr->id    = pr.req->tid;
+    data_ptr->value = std::move(data);
+    while (!read_port[pr.src_id].nb_write(data_ptr))
+        wait(clk.posedge_event());
 
-    while (offset < total) {
-        std::size_t end = std::min(offset + chunk_elems, total);
-
-        auto data_ptr = std::make_shared<LLM_SIM_DATA::Data_t<T>>();
-        data_ptr->id    = pr.req->tid;
-        data_ptr->value.assign(data.cbegin() + offset, data.cbegin() + end);
-
-        read_port[pr.src_id].write(data_ptr); // blocks until the downstream FIFO has space
-        offset = end;
-    }
+    remove_pending_req(pr.req);
 }
 
 // ---------------------------------------------------------------------------
 // do_write
-//   1. Collect ceil(len / DRAM_BUS_WIDTH) data chunks from write_port[src_id]
-//      (each chunk carries up to DRAM_BUS_WIDTH elements).
-//   2. Wait get_dram_latency() clock cycles.
-//   3. Write the aggregated data to the backing store via DataManager.
+//   1. Receive ALL data as a single packet via non-blocking read (poll until success).
+//   2. Wait get_dram_latency() + data_size / DRAM_BUS_BANDWIDTH clock cycles.
+//   3. Write all data to the backing store via DataManager in one call.
 // ---------------------------------------------------------------------------
 template <typename T>
 void DRAMSim<T>::do_write(const PendingReq& pr) {
-    const uint64_t chunk_elems = static_cast<uint64_t>(LLM_SIM_DRAM::DRAM_BUS_WIDTH);
-    const uint64_t n_chunks    = (pr.req->len + chunk_elems - 1) / chunk_elems;
-
-    // 1. Collect all data chunks from the source
-    std::vector<T> aggregated;
-    aggregated.reserve(pr.req->len);
-
-    for (uint64_t i = 0; i < n_chunks; ++i) {
-        LLM_SIM_DATA::DataPtr_t<T> data_ptr;
-        write_port[pr.src_id].read(data_ptr); // blocks until a chunk arrives
-        aggregated.insert(aggregated.end(),
-                          data_ptr->value.cbegin(),
-                          data_ptr->value.cend());
-    }
-
-    // 2. Model DRAM write latency
-    const uint64_t latency = get_dram_latency();
-    for (uint64_t c = 0; c < latency; ++c) {
+    // 1. Receive all data as a single packet via non-blocking read
+    LLM_SIM_DATA::DataPtr_t<T> data_ptr;
+    while (!write_port[pr.src_id].nb_read(data_ptr))
         wait(clk.posedge_event());
-    }
 
-    // 3. Write to backing store
-    data_manager_->write_data(pr.req->addr_ptr, aggregated);
+    // 2. Model DRAM write latency: base + transfer time
+    const uint64_t latency = get_dram_latency()
+                           + static_cast<uint64_t>(data_ptr->value.size())
+                             / static_cast<uint64_t>(LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH);
+    for (uint64_t c = 0; c < latency; ++c)
+        wait(clk.posedge_event());
+
+    // 3. Write all data to backing store at once
+    data_manager_->write_data(pr.req->addr_ptr, data_ptr->value);
+
+    remove_pending_req(pr.req);
 }
 
 template class DRAMSim<int>;

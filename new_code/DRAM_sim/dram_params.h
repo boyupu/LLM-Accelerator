@@ -22,6 +22,7 @@ namespace LLM_SIM_DRAM {
     inline std::string addr_mapping = "RoBaRaCoCh"; // address mapping scheme, e.g., RoBaRaCoCh: row-bank-rank-column-channel interleaving; RoRaBaCoCh: row-rank-bank-column-channel interleaving
     const int DRAM_DATA_RATE = 3200; // in MT/s, e.g., 3200 for DDR4-3200
     const int DRAM_BUS_WIDTH = 64; // in bits
+    const int DRAM_BUS_BANDWIDTH = 64; // elements transferred per cycle (for latency calculation)
 
     // memory system parameters
     const int CHANNEL_WIDTH = 1024;
