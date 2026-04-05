@@ -29,22 +29,11 @@ void ArrayUnit<T>::run() {
         // Send DRAM request (blocks if fifo is full)
         dram_req_out.write(packet_req(*inst_ptr));
 
-        // Receive weight data chunk by chunk
-        const int total_elems = inst_ptr->row * inst_ptr->col;
-        const int chunks = (total_elems + LLM_SIM_ARRAY::WEIGHT_BUF_BANDWIDTH - 1)
-                           / LLM_SIM_ARRAY::WEIGHT_BUF_BANDWIDTH;
-
-        weight_buffer.value.clear();
-        weight_buffer.value.reserve(total_elems);
-
-        for (int r = 0; r < chunks; ++r) {
-            while (weight_buf_in.num_available() == 0)
-                wait();
-            LLM_SIM_DATA::DataPtr_t<T> chunk = weight_buf_in.read();
-            weight_buffer.value.insert(weight_buffer.value.end(),
-                                       chunk->value.begin(),
-                                       chunk->value.end());
-        }
+        // Receive weight data: wait until one chunk is available, then read once
+        while (weight_buf_in.num_available() == 0)
+            wait();
+        LLM_SIM_DATA::DataPtr_t<T> chunk = weight_buf_in.read();
+        weight_buffer.value = chunk->value;
 
         // Read current input from signal
         LLM_SIM_DATA::DataPtr_t<T> in_ptr = in_buf_in.read();
@@ -53,7 +42,7 @@ void ArrayUnit<T>::run() {
         auto result = array_op->execute(inst_ptr, *in_ptr, weight_buffer);
 
         // Simulate output latency
-        wait(LLM_SIM_ARRAY::WEIGHT_BUF_OVERHEAD);
+        wait(get_overhead());
 
         // Write result to output signal
         out_buf_out.write(std::make_shared<LLM_SIM_DATA::Data_t<T>>(std::move(result)));
@@ -66,6 +55,11 @@ void ArrayUnit<T>::run() {
         busy_off.busy = false;
         array_busy.write(std::make_shared<LLM_SIM_BUSY::ArrayBusy_t>(busy_off));
     }
+}
+
+template <typename T>
+int ArrayUnit<T>::get_overhead() {
+    return 5;
 }
 
 template <typename T>

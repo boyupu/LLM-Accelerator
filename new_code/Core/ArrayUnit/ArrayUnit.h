@@ -31,6 +31,7 @@ class ArrayUnit : public sc_core::sc_module {
         sc_out<LLM_SIM_BUSY::ArrayBusyPtr_t> array_busy;
     private:
         void run();
+        int get_overhead();
         const int id_;
         LLM_SIM_DRAM::ReqPtr_t packet_req(const LLM_SIM_INST::ArrayInst_t& curr_inst);
         ArrayOp<T>* array_op;
