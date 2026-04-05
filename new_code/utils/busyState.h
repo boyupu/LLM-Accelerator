@@ -212,13 +212,13 @@ namespace LLM_SIM_BUSY {
             std::shared_ptr<BaseBusy_t> clone() const override {
                 return std::make_shared<DRAMBusy_t>(*this);
             }
-            bool isBusy(LLM_SIM_BUF::BaseAddrPtr_t addr_ptr) const { // it can check every kind of buffer
-                // For simplicity, we assume the DRAM is shared by all buffers and any access to DRAM causes the whole DRAM to be busy. In real design, we can track the busy state of each bank/partition of the DRAM separately.
-                return busy;
+            int num_reqs() const {
+                return pending_reqs.size();
             }
             friend inline void sc_trace(sc_core::sc_trace_file* tf, const DRAMBusy_t& obj, const std::string& name) {
                 sc_core::sc_trace(tf, obj.busy, name + ".busy");
             }
+            std::vector<LLM_SIM_DRAM::ReqPtr_t> pending_reqs = {}; // track pending DRAM reqs for more complex busy logic in the future (e.g., if we want to track busy state of each bank/partition separately, we can check the reqs' addresses to determine which bank/partition is busy)
     };
     using DRAMBusyPtr_t = std::shared_ptr<DRAMBusy_t>;
 
