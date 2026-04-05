@@ -5,19 +5,16 @@
 #include <string>
 #include <vector>
 #include <unordered_map>
-#include <unordered_set>
 #include <fstream>
 #include <systemc.h>
 
 #include "Core/DMA/dma_params.h"
 #include "utils/BaseInst.h"
 #include "utils/buffer.h"
-#include "utils/fifo.h"
 #include "utils/Data.h"
 #include "utils/bufferAddr.h"
 #include "utils/busyState.h"
 #include "utils/TransChannel.h"
-#include "utils/Req.h"
 
 
 template <typename T>
@@ -32,43 +29,55 @@ class DMA: public sc_module {
         sc_vector<sc_in<LLM_SIM_DATA::DataPtr_t<T>>>  in_bufs;  // ARRAY::OUT, VECTOR::OUT
         sc_vector<sc_out<LLM_SIM_DATA::DataPtr_t<T>>> out_bufs; // ARRAY::IN, VECTOR::IN+WEIGHT
 
-        // ── DRAM ports (sc_fifo) ──────────────────────────────────────────
-        // req_out: DMA sends Req_t to DRAMSim (read or write request)
-        sc_fifo_out<LLM_SIM_DRAM::ReqPtr_t>           dram_req_out;
-        // dram_read_in: DMASim returns read data chunk-by-chunk
+        // ── DRAM data ports (timing is modelled internally) ─────────────
+        // dram_read_in:   DRAM delivers the read payload (one DataPtr per request)
         sc_fifo_in<LLM_SIM_DATA::DataPtr_t<T>>        dram_read_in;
-        // dram_write_out: DMA pushes write data chunk-by-chunk to DRAMSim
+        // dram_write_out: DMA pushes the write payload after transfer latency
         sc_fifo_out<LLM_SIM_DATA::DataPtr_t<T>>       dram_write_out;
 
-        // ── NoC ports (sc_fifo) ──────────────────────────────────────────
-        // noc_recv_in: Router delivers a received DataPtr to the DMA
+        // ── NoC data ports (timing is modelled internally) ────────────────
+        // noc_recv_in:  Router delivers the received DataPtr to the DMA
         sc_fifo_in<LLM_SIM_DATA::DataPtr_t<T>>        noc_recv_in;
-        // noc_send_out: DMA sends a DataPtr to the Router for transmission
+        // noc_send_out: DMA pushes the send payload after transfer latency
         sc_fifo_out<LLM_SIM_DATA::DataPtr_t<T>>       noc_send_out;
-        // noc_inst_out: DMA writes NoCInst → Router's noc_inst_in (buffer) so
-        //   the Router knows how to package DataPtr_t into PacketPtr_t
-        buffer_out<LLM_SIM_INST::NoCInstPtr_t>        noc_inst_out;
 
         // ── Instruction input & busy output ──────────────────────────────
         buffer_in<LLM_SIM_INST::DMAInstPtr_t>         inst_in;
         sc_out<LLM_SIM_BUSY::DMABusyPtr_t>            dma_busy;
 
     private:
+        // ── Channel-state machine ─────────────────────────────────────────
+        //   NORMAL          – ARRAY/VECTOR/DMA buf; timer → move_buf
+        //   DRAM_WRITE      – local→DRAM; timer → gather_src → dram_write_out
+        //   DRAM_READ_WAIT  – DRAM→local; poll dram_read_in → start timer
+        //   DRAM_READ_TIMER – (phase 2);  timer → move_buf_staged
+        //   NOC_SEND        – local→NoC;  timer → gather_src → noc_send_out
+        //   NOC_RECV_WAIT   – NoC→local;  poll noc_recv_in → start timer
+        //   NOC_RECV_TIMER  – (phase 2);  timer → move_buf_staged
+        enum class ChanState {
+            NORMAL,
+            DRAM_WRITE,
+            DRAM_READ_WAIT,
+            DRAM_READ_TIMER,
+            NOC_SEND,
+            NOC_RECV_WAIT,
+            NOC_RECV_TIMER
+        };
+
+        struct ChanEntry {
+            LLM_SIM_INST::DMAInstPtr_t inst;
+            ChanState                  state  = ChanState::NORMAL;
+            LLM_SIM_DATA::DataPtr_t<T> staged; // data received from fifo (READ*/RECV*)
+        };
+
         // ── Internal buffers (DMAAddr_t targets) ─────────────────────────
         std::vector<LLM_SIM_DATA::Data_t<T>> other_bufs;
 
-        // ── Active-channel tracking ───────────────────────────────────────
-        // Normal channels (ARRAY/VECTOR): managed by TransChannel, indexed by int
-        std::unordered_map<int, LLM_SIM_INST::DMAInstPtr_t> channel_map;
-        sc_semaphore sem;
+        // ── Unified channel map (covers all transfer types) ───────────────
+        std::unordered_map<int, ChanEntry> channel_map;
+        sc_semaphore                       sem;
 
-        // DRAM active channels: instruction waiting for in-flight DRAM traffic
-        // Key: channel_id; Value: DMAInstPtr whose DRAM I/O is still in progress
-        std::unordered_map<int, LLM_SIM_INST::DMAInstPtr_t> dram_channel_map;
-        // NoC active channels: instruction waiting for in-flight NoC traffic
-        std::unordered_map<int, LLM_SIM_INST::DMAInstPtr_t> noc_channel_map;
-
-        // ── TransChannel sub-module (only used for non-DRAM/NoC transfers) ─
+        // ── TransChannel (shared timer for all transfer types) ────────────
         TransChannel* ch_;
         sc_vector<sc_signal<bool>>     SC_NAMED(start_sig_);
         sc_vector<sc_signal<uint64_t>> SC_NAMED(lat_sig_);
@@ -79,21 +88,24 @@ class DMA: public sc_module {
         struct PendOutWrite { int out_idx; LLM_SIM_DATA::DataPtr_t<T> data; };
         std::vector<PendOutWrite> pend_out_;
 
-        // ── SC threads ───────────────────────────────────────────────────
-        void run();          // main dispatch loop (normal + DRAM/NoC dispatch)
-        void dram_thread();  // handles in-flight DRAM read/write transfers
-        void noc_thread();   // handles in-flight NoC send/receive transfers
+        // ── Single SC thread (replaces old run+dram_thread+noc_thread) ────
+        void run();
 
         // ── Helper functions ─────────────────────────────────────────────
+        ChanState state_from_inst(const LLM_SIM_INST::DMAInstPtr_t& inst) const;
+        void start_timer(int cid, uint64_t lat);
+
         void move_buf(const LLM_SIM_INST::DMAInstPtr_t& inst_ptr);
+        void move_buf_staged(const LLM_SIM_INST::DMAInstPtr_t& inst_ptr,
+                             const LLM_SIM_DATA::DataPtr_t<T>& data);
+        LLM_SIM_DATA::DataPtr_t<T> gather_src(const LLM_SIM_INST::DMAInstPtr_t& inst_ptr);
+
         uint64_t cal_lat(const LLM_SIM_INST::DMAInstPtr_t& inst_ptr) const;
         inline int get_in_idx (const LLM_SIM_BUF::BaseAddrPtr_t buf_addr_ptr) const;
         inline int get_out_idx(const LLM_SIM_BUF::BaseAddrPtr_t buf_addr_ptr) const;
         inline int get_other_idx(const LLM_SIM_BUF::BaseAddrPtr_t buf_addr_ptr) const;
-        void sync_busy(); // rebuild and write dma_busy from all channel maps
-
-        // next unique channel id across all channel maps
-        int next_channel_id() const;
+        void sync_busy();
+        int  next_channel_id() const;
 };
 
 

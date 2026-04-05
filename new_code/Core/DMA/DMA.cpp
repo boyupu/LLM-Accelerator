@@ -4,10 +4,10 @@ template <typename T>
 DMA<T>::DMA(sc_module_name name)
     : sc_module(name), sem(LLM_SIM_DMA::NUM_MAX_CHANNEL)
 {
-    // in_bufs: ARRAY::OUT + VECTOR::OUT only (DRAM/NoC moved to sc_fifo ports)
+    // in_bufs: ARRAY::OUT + VECTOR::OUT
     in_bufs.init(LLM_SIM_DMA::ARRAY_NUM  * LLM_SIM_DMA::ARRAY_OUT_BUF_NUM
                + LLM_SIM_DMA::VECTOR_NUM * LLM_SIM_DMA::VECTOR_OUT_BUF_NUM);
-    // out_bufs: ARRAY::IN + VECTOR::IN+WEIGHT only
+    // out_bufs: ARRAY::IN + VECTOR::IN+WEIGHT
     out_bufs.init(LLM_SIM_DMA::ARRAY_NUM  * LLM_SIM_DMA::ARRAY_IN_BUF_NUM
                 + LLM_SIM_DMA::VECTOR_NUM * LLM_SIM_DMA::VECTOR_IN_BUF_NUM);
     other_bufs.resize(LLM_SIM_DMA::DMA_OTHER_BUF_NUM);
@@ -28,55 +28,83 @@ DMA<T>::DMA(sc_module_name name)
 
     SC_THREAD(run);
     sensitive << clk.pos();
+}
 
-    SC_THREAD(dram_thread);
-    sensitive << clk.pos();
+// ─────────────────────────────────────────────────────────────────────────────
+// state_from_inst
+//   Determines channel state from src/dst addr types.
+//   DRAM/NoC addr on src → READ/RECV (wait for fifo_in, then timer).
+//   DRAM/NoC addr on dst → WRITE/SEND (timer, then write to fifo_out).
+//   Otherwise → NORMAL (timer → move_buf).
+// ─────────────────────────────────────────────────────────────────────────────
+template <typename T>
+typename DMA<T>::ChanState
+DMA<T>::state_from_inst(const LLM_SIM_INST::DMAInstPtr_t& inst) const {
+    using MT = LLM_SIM_BUF::ModuleType_t;
+    const MT src_mt = inst->src_ptr->getModuleType();
+    const MT dst_mt = inst->dst_ptr->getModuleType();
 
-    SC_THREAD(noc_thread);
-    sensitive << clk.pos();
+    if (src_mt == MT::DRAM) return ChanState::DRAM_READ_WAIT;
+    if (dst_mt == MT::DRAM) return ChanState::DRAM_WRITE;
+    if (src_mt == MT::NOC)  return ChanState::NOC_RECV_WAIT;
+    if (dst_mt == MT::NOC)  return ChanState::NOC_SEND;
+    return ChanState::NORMAL;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// start_timer
+//   Pulses start_sig_[cid] high for one cycle (cleared at next run() step 1).
+//   TransChannel picks up the rising edge at the following posedge.
+// ─────────────────────────────────────────────────────────────────────────────
+template <typename T>
+void DMA<T>::start_timer(int cid, uint64_t lat) {
+    start_sig_[cid].write(true);
+    lat_sig_[cid].write(lat);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // sync_busy
-//   Rebuilds dma_busy from all three channel maps (normal + DRAM + NoC).
-//   Called by run() whenever any map changes.  run() is the sole writer of
-//   dma_busy, so E115 is not possible.
+//   Rebuilds dma_busy from the unified channel_map.
+//   Called by run() whenever the map changes.
 // ─────────────────────────────────────────────────────────────────────────────
 template <typename T>
 void DMA<T>::sync_busy() {
     auto cur = std::make_shared<LLM_SIM_BUSY::DMABusy_t>();
-    cur->buf_busy_map = channel_map; // normal channels
-    // merge DRAM and NoC channels into the same map view
-    for (auto& [id, inst] : dram_channel_map) cur->buf_busy_map[id] = inst;
-    for (auto& [id, inst] : noc_channel_map)  cur->buf_busy_map[id] = inst;
+    for (auto& [id, entry] : channel_map)
+        cur->buf_busy_map[id] = entry.inst;
     cur->busy = (static_cast<int>(cur->buf_busy_map.size()) >= LLM_SIM_DMA::NUM_MAX_CHANNEL);
     dma_busy.write(cur);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // next_channel_id
-//   Returns the smallest non-negative int not present in any of the three maps.
+//   Returns the smallest non-negative int not present in channel_map.
 // ─────────────────────────────────────────────────────────────────────────────
 template <typename T>
 int DMA<T>::next_channel_id() const {
     int id = 0;
-    while (channel_map.count(id) || dram_channel_map.count(id) || noc_channel_map.count(id))
-        ++id;
+    while (channel_map.count(id)) ++id;
     return id;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// run  (normal + DRAM/NoC dispatch)
+// run  (unified state-machine for all transfer types)
 //
 // Each posedge:
 //   1. Clear start pulses from previous cycle.
-//   2. Collect TransChannel fin signals → move_buf for normal transfers.
+//   2. Advance every active channel's state machine:
+//      NORMAL          – fin? → move_buf, release slot.
+//      DRAM_WRITE      – fin? → gather_src → dram_write_out, release slot.
+//      DRAM_READ_WAIT  – poll dram_read_in; data arrived? → staged, start timer → DRAM_READ_TIMER.
+//      DRAM_READ_TIMER – fin? → move_buf_staged, release slot.
+//      NOC_SEND        – fin? → gather_src → noc_send_out, release slot.
+//      NOC_RECV_WAIT   – poll noc_recv_in;  data arrived? → staged, start timer → NOC_RECV_TIMER.
+//      NOC_RECV_TIMER  – fin? → move_buf_staged, release slot.
 //   3. Flush pend_out_ to out_bufs.
-//   4. Sync dma_busy.
+//   4. Sync busy.
 //   5. Dispatch new instruction if a channel slot is free:
-//      • is_dram → hand to dram_thread via dram_channel_map  (uses sem slot)
-//      • is_noc  → hand to noc_thread  via noc_channel_map   (uses sem slot)
-//      • else    → normal TransChannel path
+//      Determine ChanState from addr type; start timer immediately for
+//      NORMAL/DRAM_WRITE/NOC_SEND; defer timer for *_WAIT states.
 // ─────────────────────────────────────────────────────────────────────────────
 template <typename T>
 void DMA<T>::run() {
@@ -89,15 +117,74 @@ void DMA<T>::run() {
         for (int i = 0; i < LLM_SIM_DMA::NUM_MAX_CHANNEL; ++i)
             start_sig_[i].write(false);
 
-        // Step 2: collect finished normal channels
-        for (auto it = channel_map.begin(); it != channel_map.end(); ) {
-            if (fin_sig_[it->first].read()) {
-                move_buf(it->second);
-                it = channel_map.erase(it);
-                sem.post();
-            } else {
-                ++it;
+        // Step 2: advance state machines
+        std::vector<int> to_erase;
+        for (auto& [cid, entry] : channel_map) {
+            switch (entry.state) {
+
+                case ChanState::NORMAL:
+                    if (fin_sig_[cid].read()) {
+                        move_buf(entry.inst);
+                        to_erase.push_back(cid);
+                    }
+                    break;
+
+                case ChanState::DRAM_WRITE:
+                    if (fin_sig_[cid].read()) {
+                        auto data = gather_src(entry.inst);
+                        if (!dram_write_out.nb_write(data))
+                            SC_REPORT_WARNING("DMA/DRAM_WRITE", "dram_write_out fifo is full");
+                        to_erase.push_back(cid);
+                    }
+                    break;
+
+                case ChanState::DRAM_READ_WAIT: {
+                    LLM_SIM_DATA::DataPtr_t<T> chunk;
+                    if (dram_read_in.nb_read(chunk)) {
+                        entry.staged = chunk;
+                        entry.state  = ChanState::DRAM_READ_TIMER;
+                        start_timer(cid, cal_lat(entry.inst));
+                    }
+                    break;
+                }
+
+                case ChanState::DRAM_READ_TIMER:
+                    if (fin_sig_[cid].read()) {
+                        move_buf_staged(entry.inst, entry.staged);
+                        to_erase.push_back(cid);
+                    }
+                    break;
+
+                case ChanState::NOC_SEND:
+                    if (fin_sig_[cid].read()) {
+                        auto data = gather_src(entry.inst);
+                        if (!noc_send_out.nb_write(data))
+                            SC_REPORT_WARNING("DMA/NOC_SEND", "noc_send_out fifo is full");
+                        to_erase.push_back(cid);
+                    }
+                    break;
+
+                case ChanState::NOC_RECV_WAIT: {
+                    LLM_SIM_DATA::DataPtr_t<T> chunk;
+                    if (noc_recv_in.nb_read(chunk)) {
+                        entry.staged = chunk;
+                        entry.state  = ChanState::NOC_RECV_TIMER;
+                        start_timer(cid, cal_lat(entry.inst));
+                    }
+                    break;
+                }
+
+                case ChanState::NOC_RECV_TIMER:
+                    if (fin_sig_[cid].read()) {
+                        move_buf_staged(entry.inst, entry.staged);
+                        to_erase.push_back(cid);
+                    }
+                    break;
             }
+        }
+        for (int cid : to_erase) {
+            channel_map.erase(cid);
+            sem.post();
         }
 
         // Step 3: flush pending external writes
@@ -112,250 +199,87 @@ void DMA<T>::run() {
         if (!inst_in.empty() && sem.trywait() == 0) {
             LLM_SIM_INST::DMAInstPtr_t inst;
             inst_in.nb_read(inst);
-            int cid = next_channel_id();
+            int cid           = next_channel_id();
+            ChanState st      = state_from_inst(inst);
+            channel_map[cid]  = {inst, st, nullptr};
 
-            if (inst->is_dram) {
-                // DRAM path: register in dram_channel_map; dram_thread picks it up
-                dram_channel_map[cid] = inst;
-                sync_busy();
-            } else if (inst->is_noc) {
-                // NoC path: register in noc_channel_map; noc_thread picks it up
-                noc_channel_map[cid] = inst;
-                sync_busy();
-            } else {
-                // Normal path: start TransChannel timer
-                channel_map[cid] = inst;
-                start_sig_[cid].write(true);
-                lat_sig_[cid].write(cal_lat(inst));
-                sync_busy();
+            // Start timer immediately for states that don't need fifo_in data first
+            switch (st) {
+                case ChanState::NORMAL:
+                case ChanState::DRAM_WRITE:
+                case ChanState::NOC_SEND:
+                    start_timer(cid, cal_lat(inst));
+                    break;
+                default:
+                    break; // WAIT states: timer deferred until fifo_in delivers data
             }
+            sync_busy();
         }
     }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// dram_thread
-//
-// Runs independently from run().  Scans dram_channel_map each posedge.
-// For each registered DRAM instruction:
-//
-//   READ  (req->is_read == true):
-//     1. Send ReqPtr to DRAMSim via dram_req_out.
-//     2. Keep src/dst busy until all data chunks arrive through dram_read_in.
-//        req->len tells us how many elements are expected; we reconstruct
-//        them into other_bufs or forward directly, per the dst_buf address.
-//     3. Remove from dram_channel_map and release the semaphore.
-//
-//   WRITE (req->is_read == false):
-//     1. Set busy (already reflected by dram_channel_map).
-//     2. Read data from the src buffer (other_bufs or in_bufs).
-//     3. Push it chunk-by-chunk to DRAMSim via dram_write_out.
-//     4. Remove from dram_channel_map and release the semaphore.
+// gather_src
+//   Reads [index, index+length) from the source buffer and returns it as a
+//   new DataPtr_t.  Used by DRAM_WRITE and NOC_SEND on timer completion.
 // ─────────────────────────────────────────────────────────────────────────────
 template <typename T>
-void DMA<T>::dram_thread() {
-    while (true) {
-        wait(); // posedge clk
+LLM_SIM_DATA::DataPtr_t<T>
+DMA<T>::gather_src(const LLM_SIM_INST::DMAInstPtr_t& inst_ptr) {
+    const auto& src_ptr = inst_ptr->src_ptr;
+    const size_t start  = inst_ptr->index;
+    const size_t len    = inst_ptr->length;
 
-        // Work through a snapshot of current DRAM channels
-        std::vector<int> finished_ids;
-        for (auto& [cid, inst] : dram_channel_map) {
-            if (!inst->req_ptr) continue; // malformed inst, skip
+    std::vector<T>* src_vec = nullptr;
+    LLM_SIM_DATA::DataPtr_t<T> in_data;
 
-            const auto& req = inst->req_ptr;
-
-            if (req->is_read) {
-                // ── DRAM READ ───────────────────────────────────────────
-                // Send request (non-blocking; retry next cycle if FIFO full)
-                if (!dram_req_out.nb_write(req)) continue;
-
-                // Receive data chunks.  Each chunk is one DataPtr_t<T>.
-                // DRAMSim delivers exactly req->len elements total, chunked
-                // according to DRAM bandwidth.  We accumulate them here.
-                auto& dst_buf = inst->dst_ptr;
-                size_t total   = static_cast<size_t>(req->len);
-                size_t received = 0;
-
-                // Accumulate in an internal staging vector
-                std::vector<T> staging;
-                staging.reserve(total);
-
-                while (received < total) {
-                    // Block (cycle-by-cycle) until a chunk arrives
-                    LLM_SIM_DATA::DataPtr_t<T> chunk;
-                    while (!dram_read_in.nb_read(chunk))
-                        wait();
-                    staging.insert(staging.end(),
-                                   chunk->value.begin(), chunk->value.end());
-                    received += chunk->value.size();
-                }
-
-                // Write accumulated data to destination
-                if (dst_buf->getModuleType() == LLM_SIM_BUF::ModuleType_t::DMA) {
-                    auto& dst_vec = other_bufs[get_other_idx(dst_buf)].value;
-                    size_t start_ = inst->index;
-                    if (dst_vec.size() < start_ + total)
-                        dst_vec.resize(start_ + total);
-                    std::copy(staging.begin(), staging.end(),
-                              dst_vec.begin() + start_);
-                } else {
-                    // External dst: push through out_bufs on next run() cycle
-                    auto out_data = std::make_shared<LLM_SIM_DATA::Data_t<T>>();
-                    out_data->value = std::move(staging);
-                    out_data->size_ = {static_cast<int>(out_data->value.size())};
-                    pend_out_.push_back({get_out_idx(dst_buf), out_data});
-                }
-
-                finished_ids.push_back(cid);
-
-            } else {
-                // ── DRAM WRITE ──────────────────────────────────────────
-                // Gather source data
-                const auto& src_buf = inst->src_ptr;
-                std::vector<T>* src_vec = nullptr;
-                LLM_SIM_DATA::DataPtr_t<T> in_data;
-
-                if (src_buf->getModuleType() == LLM_SIM_BUF::ModuleType_t::DMA) {
-                    src_vec = &other_bufs[get_other_idx(src_buf)].value;
-                } else {
-                    // sc_in port – read() blocks until data is available via sc_buffer
-                    in_data = in_bufs[get_in_idx(src_buf)].read();
-                    src_vec = &in_data->value;
-                }
-
-                // Send request to DRAMSim
-                if (!dram_req_out.nb_write(req)) continue; // retry next cycle
-
-                // Push write data chunk-by-chunk
-                const size_t BW = LLM_SIM_DMA::WBW;
-                size_t total    = inst->length;
-                size_t start_   = inst->index;
-                for (size_t off = 0; off < total; off += BW) {
-                    auto chunk = std::make_shared<LLM_SIM_DATA::Data_t<T>>();
-                    size_t end_ = std::min(off + BW, total);
-                    chunk->value.assign(src_vec->begin() + start_ + off,
-                                        src_vec->begin() + start_ + end_);
-                    // Block until DRAMSim write FIFO has room
-                    while (!dram_write_out.nb_write(chunk))
-                        wait();
-                }
-
-                finished_ids.push_back(cid);
-            }
-        }
-
-        // Release finished DRAM channels
-        // Note: sync_busy() is driven exclusively by run() every posedge to
-        // avoid E115 (multiple drivers on sc_out); run() merges all maps.
-        for (int id : finished_ids) {
-            dram_channel_map.erase(id);
-            sem.post();
-        }
+    if (src_ptr->getModuleType() == LLM_SIM_BUF::ModuleType_t::DMA) {
+        src_vec = &other_bufs[get_other_idx(src_ptr)].value;
+    } else {
+        in_data = in_bufs[get_in_idx(src_ptr)].read();
+        src_vec = &in_data->value;
     }
+
+    auto out = std::make_shared<LLM_SIM_DATA::Data_t<T>>();
+    out->value.assign(src_vec->begin() + start,
+                      src_vec->begin() + start + len);
+    out->size_ = {static_cast<int>(len)};
+    return out;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// noc_thread
-//
-// Runs independently from run() and dram_thread().
-// Scans noc_channel_map each posedge.
-//
-//   RECEIVE (is_noc && noc_inst_ptr != nullptr, src_id != router_id):
-//     The remote side sent data via the Router.  Wait on noc_recv_in FIFO for
-//     one DataPtr_t (Router delivers the whole payload as a single object).
-//     Move it to the dst buffer exactly like a normal buffer transfer.
-//
-//   SEND (is_noc && noc_inst_ptr != nullptr, src=local):
-//     Read data from src_buf, push it out via noc_send_out FIFO.
-//     The Router picks it up (together with a NoCInst) and forwards it.
-//     Once noc_send_out.nb_write() succeeds, the channel is done.
-//
-// We distinguish send vs. receive by checking whether the instruction's
-// src_id == router_id (i.e., the local core is the sender).
+// move_buf_staged
+//   Writes pre-fetched data (staged from fifo_in) to dst.
+//   Used by DRAM_READ_TIMER and NOC_RECV_TIMER on timer completion.
 // ─────────────────────────────────────────────────────────────────────────────
 template <typename T>
-void DMA<T>::noc_thread() {
-    while (true) {
-        wait(); // posedge clk
+void DMA<T>::move_buf_staged(const LLM_SIM_INST::DMAInstPtr_t& inst_ptr,
+                             const LLM_SIM_DATA::DataPtr_t<T>& data) {
+    const auto& dst_ptr = inst_ptr->dst_ptr;
+    const size_t start  = inst_ptr->index;
+    const size_t len    = inst_ptr->length;
+    const size_t avail  = data ? data->value.size() : 0;
+    const size_t copy_n = std::min(len, avail);
 
-        std::vector<int> finished_ids;
-        for (auto& [cid, inst] : noc_channel_map) {
-            if (!inst->noc_inst_ptr) continue; // safety check
-            // A send instruction has src_ptr set (data flows out to NoC).
-            // A receive instruction has src_ptr == nullptr (data flows in from NoC).
-            const bool sending = (inst->src_ptr != nullptr);
-
-            if (!sending) {
-                // ── NoC RECEIVE ─────────────────────────────────────────
-                // Wait for the Router to deliver the payload
-                LLM_SIM_DATA::DataPtr_t<T> data;
-                if (!noc_recv_in.nb_read(data)) continue; // not ready yet
-
-                // Move data to dst buffer
-                const auto& dst_buf = inst->dst_ptr;
-                if (dst_buf->getModuleType() == LLM_SIM_BUF::ModuleType_t::DMA) {
-                    auto& dst_vec = other_bufs[get_other_idx(dst_buf)].value;
-                    size_t start_ = inst->index;
-                    size_t len_   = inst->length;
-                    if (dst_vec.size() < start_ + len_)
-                        dst_vec.resize(start_ + len_);
-                    std::copy(data->value.begin(),
-                              data->value.begin() + len_,
-                              dst_vec.begin() + start_);
-                } else {
-                    // External dst buffer
-                    auto out_data = std::make_shared<LLM_SIM_DATA::Data_t<T>>();
-                    out_data->value.assign(data->value.begin(),
-                                          data->value.begin() + inst->length);
-                    out_data->size_ = {static_cast<int>(out_data->value.size())};
-                    pend_out_.push_back({get_out_idx(dst_buf), out_data});
-                }
-
-                finished_ids.push_back(cid);
-
-            } else {
-                // ── NoC SEND ────────────────────────────────────────────
-                // Gather source data
-                const auto& src_buf = inst->src_ptr;
-                std::vector<T>* src_vec = nullptr;
-                LLM_SIM_DATA::DataPtr_t<T> in_data;
-
-                if (src_buf->getModuleType() == LLM_SIM_BUF::ModuleType_t::DMA) {
-                    src_vec = &other_bufs[get_other_idx(src_buf)].value;
-                } else {
-                    in_data = in_bufs[get_in_idx(src_buf)].read();
-                    src_vec = &in_data->value;
-                }
-
-                // Build the payload DataPtr and push to Router's send FIFO
-                auto send_data = std::make_shared<LLM_SIM_DATA::Data_t<T>>();
-                size_t start_  = inst->index;
-                size_t len_    = inst->length;
-                send_data->value.assign(src_vec->begin() + start_,
-                                        src_vec->begin() + start_ + len_);
-                send_data->size_ = {static_cast<int>(len_)};
-
-                // Write NoCInst first so the Router knows how to package the packet
-                if (noc_inst_out.full()) continue; // buffer occupied, retry next cycle
-                noc_inst_out.nb_write(inst->noc_inst_ptr);
-
-                if (!noc_send_out.nb_write(send_data)) continue; // retry next cycle
-
-                finished_ids.push_back(cid);
-            }
-        }
-
-        // Release finished NoC channels
-        // Note: sync_busy() is driven exclusively by run() every posedge.
-        for (int id : finished_ids) {
-            noc_channel_map.erase(id);
-            sem.post();
-        }
+    if (dst_ptr->getModuleType() == LLM_SIM_BUF::ModuleType_t::DMA) {
+        auto& dst_vec = other_bufs[get_other_idx(dst_ptr)].value;
+        if (dst_vec.size() < start + len) dst_vec.resize(start + len);
+        std::copy(data->value.begin(),
+                  data->value.begin() + copy_n,
+                  dst_vec.begin() + start);
+    } else {
+        auto out_data = std::make_shared<LLM_SIM_DATA::Data_t<T>>();
+        out_data->value.resize(len);
+        std::copy(data->value.begin(),
+                  data->value.begin() + copy_n,
+                  out_data->value.begin());
+        out_data->size_ = {static_cast<int>(len)};
+        pend_out_.push_back({get_out_idx(dst_ptr), out_data});
     }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// move_buf (normal transfers only – no DRAM/NoC path)
+// move_buf (normal transfers only)
 // ─────────────────────────────────────────────────────────────────────────────
 template <typename T>
 void DMA<T>::move_buf(const LLM_SIM_INST::DMAInstPtr_t& inst_ptr) {
@@ -391,7 +315,7 @@ void DMA<T>::move_buf(const LLM_SIM_INST::DMAInstPtr_t& inst_ptr) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// get_in_idx  (ARRAY/VECTOR only – DRAM/NoC use fifo ports)
+// get_in_idx  (ARRAY/VECTOR only)
 // Layout: [ ARRAY[0..N-1]::OUT | VECTOR[0..N-1]::OUT ]
 // ─────────────────────────────────────────────────────────────────────────────
 template <typename T>
@@ -410,7 +334,7 @@ inline int DMA<T>::get_in_idx(const LLM_SIM_BUF::BaseAddrPtr_t buf_addr_ptr) con
             return VECTOR_BASE + p->getId() * VECTOR_OUT_BUF_NUM;
         }
         default:
-            throw std::invalid_argument("get_in_idx: unsupported type (use fifo port for DRAM/NoC)");
+            throw std::invalid_argument("get_in_idx: unsupported type");
     }
 }
 
@@ -435,7 +359,7 @@ inline int DMA<T>::get_out_idx(const LLM_SIM_BUF::BaseAddrPtr_t buf_addr_ptr) co
             return VECTOR_BASE + p->getId() * VECTOR_IN_BUF_NUM + local;
         }
         default:
-            throw std::invalid_argument("get_out_idx: unsupported type (use fifo port for DRAM/NoC)");
+            throw std::invalid_argument("get_out_idx: unsupported type");
     }
 }
 
@@ -449,6 +373,11 @@ inline int DMA<T>::get_other_idx(const LLM_SIM_BUF::BaseAddrPtr_t buf_addr_ptr) 
     return static_cast<int>(p->getBufType());
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// cal_lat
+//   Transfer latency = overhead + max(ceil(len/RBW), ceil(len/WBW)).
+//   Same formula regardless of transfer type (NORMAL / DRAM / NoC).
+// ─────────────────────────────────────────────────────────────────────────────
 template <typename T>
 uint64_t DMA<T>::cal_lat(const LLM_SIM_INST::DMAInstPtr_t& inst_ptr) const {
     uint64_t len = inst_ptr->length;
