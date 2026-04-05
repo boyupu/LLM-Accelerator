@@ -126,18 +126,13 @@ SC_MODULE(ArrayUnitTB) {
         SC_THREAD(run_tests);
     }
 
-    // DRAM proxy: consume request, feed weight chunks back via weight_fifo
+    // DRAM proxy: consume request, feed all weights as a single packet
     void dram_proxy() {
         while (true) {
             dram_req_fifo.read(); // consume request (blocking)
-            const int bw = WEIGHT_BUF_BANDWIDTH;
-            for (int off = 0; off < (int)weight_to_send.size(); off += bw) {
-                auto chunk = std::make_shared<Data_t<float>>();
-                int end = std::min(off + bw, (int)weight_to_send.size());
-                chunk->value.assign(weight_to_send.begin() + off,
-                                    weight_to_send.begin() + end);
-                weight_fifo.write(chunk);
-            }
+            auto chunk = std::make_shared<Data_t<float>>();
+            chunk->value = weight_to_send;
+            weight_fifo.write(chunk);
         }
     }
 
