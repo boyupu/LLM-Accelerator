@@ -7,8 +7,13 @@
 #include <systemc.h>
 
 #include "utils/bufferAddr.h"
-#include "utils/Req.h"
+// Forward-declare Req_t to break the circular include (Req.h -> BaseInst.h -> Req.h)
 #include "NoC_sim/noc_utils.h"
+
+namespace LLM_SIM_DRAM {
+    class Req_t;
+    using ReqPtr_t = std::shared_ptr<Req_t>;
+}
 
 namespace LLM_SIM_INST {
 enum InstType_t{
@@ -114,23 +119,8 @@ using NoCInstPtr_t = std::shared_ptr<NoCInst_t>;
 class DMAInst_t: public BaseInst_t {
     public:
         // For DMA Normal instructions that do not directly correspond to DRAM accesses and we do not need to track them with a Req_t, we can use this constructor
-        explicit DMAInst_t(LLM_SIM_BUF::BaseAddrPtr_t src, LLM_SIM_BUF::BaseAddrPtr_t dst, size_t length, size_t index, bool is_noc=false, bool is_dram=false) : 
-        src_ptr(src), dst_ptr(dst), index(index), length(length), is_noc(is_noc), is_dram(is_dram), req_ptr(nullptr), noc_inst_ptr(nullptr) {
-            this->type_ = InstType_t::DMA;
-        }
-        // For DMA NoC RECV: src_ptr=nullptr (data arrives via noc_recv_in fifo)
-        explicit DMAInst_t(LLM_SIM_INST::NoCInstPtr_t noc_inst_ptr, LLM_SIM_BUF::BaseAddrPtr_t dst, size_t length, size_t index, bool is_noc=true, bool is_dram=false) : 
-        src_ptr(nullptr), dst_ptr(dst), index(index), length(length), is_noc(is_noc), is_dram(is_dram), req_ptr(nullptr), noc_inst_ptr(noc_inst_ptr) {
-            this->type_ = InstType_t::DMA;
-        }
-        // For DMA NoC SEND: src_ptr set (data read from local buf), noc_inst_ptr carries routing
-        explicit DMAInst_t(LLM_SIM_BUF::BaseAddrPtr_t src, LLM_SIM_INST::NoCInstPtr_t noc_inst_arg, size_t length, size_t index) :
-        src_ptr(src), dst_ptr(nullptr), index(index), length(length), is_noc(true), is_dram(false), req_ptr(nullptr), noc_inst_ptr(noc_inst_arg) {
-            this->type_ = InstType_t::DMA;
-        }
-        // For DMA instructions that directly correspond to DRAM accesses and we want to track them with a Req_t, we can use this constructor
-        explicit DMAInst_t(LLM_SIM_DRAM::ReqPtr_t req_ptr, LLM_SIM_BUF::BaseAddrPtr_t dst, size_t index, bool is_noc=false, bool is_dram=true) :
-        src_ptr(nullptr), dst_ptr(dst), index(index), length(req_ptr ? req_ptr->len : 0), is_noc(is_noc), is_dram(is_dram), req_ptr(req_ptr), noc_inst_ptr(nullptr) {
+        explicit DMAInst_t(LLM_SIM_BUF::BaseAddrPtr_t src, LLM_SIM_BUF::BaseAddrPtr_t dst, size_t length, size_t index) : 
+        src_ptr(src), dst_ptr(dst), index(index), length(length){
             this->type_ = InstType_t::DMA;
         }
         // DMA-specific members and methods
@@ -139,10 +129,6 @@ class DMAInst_t: public BaseInst_t {
         const LLM_SIM_BUF::BaseAddrPtr_t dst_ptr;
         const size_t index;
         const size_t length;
-        const bool is_noc;
-        const bool is_dram;
-        const LLM_SIM_DRAM::ReqPtr_t req_ptr; // optional, only used if this DMAInst directly corresponds to a DRAM access and we want to track it with a Req_t
-        const LLM_SIM_INST::NoCInstPtr_t noc_inst_ptr; // optional, only used if this DMAInst directly corresponds to a NoC access and we want to track it with a NoCInst_t
 };
 using DMAInstPtr_t = std::shared_ptr<DMAInst_t>;
 
@@ -152,7 +138,7 @@ using DMAInstPtr_t = std::shared_ptr<DMAInst_t>;
     These instruction types are not used right now
     They may be used in the next version of hardware
 */
-
+/*
 class DRAMInst_t: public BaseInst_t {
     public:
         explicit DRAMInst_t(std::string access_name, size_t length, bool is_read) : access_name(access_name), length(length), is_read(is_read) { this->type_ = InstType_t::DRAM; }
@@ -162,7 +148,7 @@ class DRAMInst_t: public BaseInst_t {
         const bool is_read; // true for read, false for write
 };
 using DRAMInstPtr_t = std::shared_ptr<DRAMInst_t>;
-
+*/
 }
 
 #endif
