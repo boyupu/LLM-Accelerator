@@ -7,6 +7,8 @@
 #include <memory>
 #include <utility>
 
+#include "utils/BaseInst.h"
+
 namespace LLM_SIM_DRAM {
 
 class DRAMAddr_t {
@@ -21,9 +23,10 @@ class DRAMAddr_t {
 using DRAMAddrPtr_t = std::shared_ptr<DRAMAddr_t>;
 
 
-class Req_t {
+class Req_t: public LLM_SIM_INST::BaseInst_t {
     public:
-        Req_t(DRAMAddrPtr_t addr_ptr, uint64_t len, bool is_read) : addr_ptr(addr_ptr), len(len), is_read(is_read) {}
+        explicit Req_t(DRAMAddrPtr_t addr_ptr, uint64_t len, bool is_read) : 
+        addr_ptr(addr_ptr), len(len), is_read(is_read) {LLM_SIM_INST::BaseInst_t::type_ = LLM_SIM_INST::InstType_t::DRAM; }
         uint64_t tid = 0; // transaction id for tracking request-response pairs
         
         const DRAMAddrPtr_t addr_ptr; // address for accessing value
