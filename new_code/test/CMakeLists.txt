@@ -98,6 +98,44 @@ add_custom_target(run_all_tests
     COMMENT "Running all NoCSim test suites..."
 )
 
+# Core integration test (wires MainCtrl + ArrayUnit + VectorUnit + DMA + DRAMSim + Router)
+add_executable(test_core test_core.cpp)
+target_link_libraries(test_core
+    core_lib
+    dram_sim_lib
+    router_lib
+    utils_lib
+    ${SYSTEMC_LIBRARY}
+    Threads::Threads
+)
+target_compile_definitions(test_core PRIVATE
+    SC_INCLUDE_DYNAMIC_PROCESSES
+)
+set_target_properties(test_core PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+
+# MainCtrl scheduling / hazard-detection test
+add_executable(test_mainctrl test_mainctrl.cpp)
+target_include_directories(test_mainctrl PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Core/MainCtrl
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Core/MainCtrl/Decoder
+)
+target_link_libraries(test_mainctrl
+    core_lib
+    noc_sim_lib
+    utils_lib
+    ${SYSTEMC_LIBRARY}
+    Threads::Threads
+)
+target_compile_definitions(test_mainctrl PRIVATE
+    SC_INCLUDE_DYNAMIC_PROCESSES
+)
+set_target_properties(test_mainctrl PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+
 # -----------------------------------------------------------------------
 # DRAM Simulator test
 # -----------------------------------------------------------------------
