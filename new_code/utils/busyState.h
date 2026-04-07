@@ -208,7 +208,9 @@ namespace LLM_SIM_BUSY {
     class DRAMBusy_t : public BaseBusy_t { // just a redundant busy state for connecting ports
         public:
             explicit DRAMBusy_t() { busy = false; }
-            bool isBusy() const override { return busy; }
+            bool isBusy() const override { 
+                return num_reqs() > 0; // if there are pending DRAM reqs, then it's busy. In real design, we can have more complex logic to determine busy state based on the reqs (e.g., check if the reqs are for the same bank/partition to determine if the DRAM is busy or not)
+             }
             std::shared_ptr<BaseBusy_t> clone() const override {
                 return std::make_shared<DRAMBusy_t>(*this);
             }
@@ -232,12 +234,16 @@ namespace LLM_SIM_BUSY {
             }
             bool isBusy(LLM_SIM_BUF::BaseAddrPtr_t addr_ptr) const { // it can check every kind of buffer
                 // For simplicity, we assume the NoC is shared by all buffers and any access to NoC causes the whole NoC to be busy. In real design, we can track the busy state of each channel/partition of the NoC separately.
-                return busy;
+                return num_pending_insts() > 0;
+            }
+            int num_pending_insts() const {
+                return pending_noc_insts.size();
             }
             friend inline void sc_trace(sc_core::sc_trace_file* tf, const NoCBusy_t& obj, const std::string& name) {
                 sc_core::sc_trace(tf, obj.busy, name + ".busy");
             }
-            LLM_SIM_BUF::BaseAddrPtr_t dst_addr_ptr; // packet dst buffer addr            
+            LLM_SIM_BUF::BaseAddrPtr_t dst_addr_ptr; // packet dst buffer addr
+            std::vector<LLM_SIM_INST::NoCInstPtr_t> pending_noc_insts; // track pending NoC insts for more complex busy logic in the future (e.g., if we want to track busy state of each channel/partition of the NoC separately, we can check the insts' dst_addr_ptr to determine which channel/partition is busy)  
     };
     using NoCBusyPtr_t = std::shared_ptr<NoCBusy_t>;
 }

@@ -111,6 +111,11 @@ class NoCInst_t: public BaseInst_t {
         const int index; 
         const int length;
         LLM_SIM_NOC::CastType cast_type; // unicast or multicast
+        
+        
+        // maybe this inst will be designed as a blocking inst:...
+        // enum class NoCMode_t {SEND, RECV, NUM_MODES};
+        // NoCMode_t mode;
 };
 using NoCInstPtr_t = std::shared_ptr<NoCInst_t>;
 
