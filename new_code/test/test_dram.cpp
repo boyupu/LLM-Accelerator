@@ -23,6 +23,7 @@
 #include "utils/fifo.h"
 #include "utils/Data.h"
 #include "utils/Req.h"
+#include "utils/busyState.h"
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -101,21 +102,26 @@ static void test_data_manager() {
 // TEST 2 & 3 – DRAMSim read / write via SystemC testbench
 // =============================================================================
 
-// Number of bus-width chunks needed to transfer N_ELEMS elements
+// Number of bus-width chunks needed to transfer N_ELEMS elements (kept for reference)
 static constexpr int N_CHUNKS =
     (N_ELEMS + LLM_SIM_DRAM::DRAM_BUS_WIDTH - 1) / LLM_SIM_DRAM::DRAM_BUS_WIDTH;
+
+// Expected total latency: get_dram_latency(5) + N_ELEMS/DRAM_BUS_BANDWIDTH(32) = 37 cycles
+static constexpr int EXPECTED_LATENCY = 5 + N_ELEMS / LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH;
 
 SC_MODULE(DRAMSim_Testbench) {
 public:
     // ---- channels (owned by testbench) ----
     // Src-0 channels
-    buffer<LLM_SIM_DRAM::ReqPtr_t> req_buf_0;
-    fifo<LLM_SIM_DATA::DataPtr_t<float>>  read_fifo_0;   // DRAMSim → TB
-    fifo<LLM_SIM_DATA::DataPtr_t<float>>  write_fifo_0;  // TB → DRAMSim
+    buffer<LLM_SIM_DRAM::ReqPtr_t>                  req_buf_0;
+    sc_fifo<LLM_SIM_DATA::DataPtr_t<float>>          read_fifo_0;   // DRAMSim → TB
+    sc_fifo<LLM_SIM_DATA::DataPtr_t<float>>          write_fifo_0;  // TB → DRAMSim
     // Src-1 channels (priority test)
-    buffer<LLM_SIM_DRAM::ReqPtr_t> req_buf_1;
-    fifo<LLM_SIM_DATA::DataPtr_t<float>>  read_fifo_1;
-    fifo<LLM_SIM_DATA::DataPtr_t<float>>  write_fifo_1;
+    buffer<LLM_SIM_DRAM::ReqPtr_t>                  req_buf_1;
+    sc_fifo<LLM_SIM_DATA::DataPtr_t<float>>          read_fifo_1;
+    sc_fifo<LLM_SIM_DATA::DataPtr_t<float>>          write_fifo_1;
+    // Busy state channel
+    sc_buffer<LLM_SIM_BUSY::DRAMBusyPtr_t>           dram_busy_buf;
 
     sc_clock            clk;
     DataManager<float>* dm;
@@ -126,6 +132,7 @@ public:
     bool               read_test_pass;
     bool               write_test_pass;
     bool               priority_read_before_write;
+    bool               busy_test_pass;
 
     SC_HAS_PROCESS(DRAMSim_Testbench);
 
@@ -137,10 +144,12 @@ public:
         , req_buf_1 ("req_buf_1")
         , read_fifo_1("read_fifo_1")
         , write_fifo_1("write_fifo_1")
+        , dram_busy_buf("dram_busy_buf")
         , clk("clk", 10, SC_NS)
         , read_test_pass(false)
         , write_test_pass(false)
         , priority_read_before_write(false)
+        , busy_test_pass(false)
     {
         dm  = new DataManager<float>();
         dut = new DRAMSim<float>("dut", dm, /*num_src=*/2);
@@ -155,6 +164,7 @@ public:
         dut->req_port[1](req_buf_1);
         dut->read_port[1](read_fifo_1);
         dut->write_port[1](write_fifo_1);
+        dut->dram_busy_out(dram_busy_buf);
 
         SC_THREAD(test_runner);
     }
@@ -187,34 +197,23 @@ private:
     }
 
     // ------------------------------------------------------------------
-    // Helper: push chunks of data into a fifo channel
+    // Helper: send all data as a single DataPtr_t packet (blocking write)
     // ------------------------------------------------------------------
-    void push_chunks(fifo<LLM_SIM_DATA::DataPtr_t<float>>& ch,
-                     const std::vector<float>& data, uint64_t tid) {
-        const int chunk = LLM_SIM_DRAM::DRAM_BUS_WIDTH;
-        for (int off = 0; off < static_cast<int>(data.size()); off += chunk) {
-            int end = std::min(off + chunk, static_cast<int>(data.size()));
-            auto dp = std::make_shared<LLM_SIM_DATA::Data_t<float>>();
-            dp->id    = tid;
-            dp->value.assign(data.cbegin() + off, data.cbegin() + end);
-            ch.write(dp); // blocking write into FIFO
-        }
+    void push_all(sc_fifo<LLM_SIM_DATA::DataPtr_t<float>>& ch,
+                  const std::vector<float>& data, uint64_t tid) {
+        auto dp = std::make_shared<LLM_SIM_DATA::Data_t<float>>();
+        dp->id    = tid;
+        dp->value = data;
+        ch.write(dp);
     }
 
     // ------------------------------------------------------------------
-    // Helper: collect N_CHUNKS chunks from a fifo (blocking read)
+    // Helper: receive one DataPtr_t packet and return its values (blocking read)
     // ------------------------------------------------------------------
-    std::vector<float> collect_chunks(fifo<LLM_SIM_DATA::DataPtr_t<float>>& ch,
-                                      int n_elems) {
-        std::vector<float> result;
-        int remaining = n_elems;
-        while (remaining > 0) {
-            LLM_SIM_DATA::DataPtr_t<float> dp;
-            ch.read(dp); // blocks until chunk arrives
-            result.insert(result.end(), dp->value.cbegin(), dp->value.cend());
-            remaining -= static_cast<int>(dp->value.size());
-        }
-        return result;
+    std::vector<float> collect_all(sc_fifo<LLM_SIM_DATA::DataPtr_t<float>>& ch) {
+        LLM_SIM_DATA::DataPtr_t<float> dp;
+        ch.read(dp);
+        return dp->value;
     }
 
     // ------------------------------------------------------------------
@@ -231,8 +230,24 @@ private:
         // Issue a read request for src-0 (file has floats 0 .. 2047)
         req_buf_0.nb_write(make_read_req(READ_FILE, N_ELEMS, /*tid=*/10));
 
-        // Collect all chunks from read_fifo_0 (blocks until DRAMSim delivers them)
-        read_result = collect_chunks(read_fifo_0, N_ELEMS);
+        // After arbiter processes (at least 2 clock edges), busy should be active
+        wait(clk.posedge_event());
+        wait(clk.posedge_event());
+        {
+            auto b = dram_busy_buf.read();
+            busy_test_pass = (b && b->isBusy() && b->num_reqs() == 1);
+        }
+
+        // Collect all data from read_fifo_0 (blocks until DRAMSim delivers the single packet)
+        read_result = collect_all(read_fifo_0);
+
+        // After do_read completes it notifies busy_update_event_; wait one extra delta so
+        // busy_writer_thread can run and write the updated state before we sample it.
+        wait(clk.posedge_event());
+        {
+            auto b = dram_busy_buf.read();
+            busy_test_pass = busy_test_pass && (b && !b->isBusy() && b->num_reqs() == 0);
+        }
 
         bool size_ok = (static_cast<int>(read_result.size()) == N_ELEMS);
         bool val_ok  = true;
@@ -247,12 +262,12 @@ private:
         std::vector<float> write_data(N_ELEMS);
         for (int i = 0; i < N_ELEMS; ++i) write_data[i] = static_cast<float>(5000 + i);
 
-        // Issue write request, then immediately push all chunks
+        // Issue write request, then immediately push all data as a single packet
         req_buf_0.nb_write(make_write_req(WRITE_FILE, N_ELEMS, /*tid=*/20));
-        push_chunks(write_fifo_0, write_data, /*tid=*/20);
+        push_all(write_fifo_0, write_data, /*tid=*/20);
 
-        // Wait enough cycles for: arbiter (1) + latency (5) + margin
-        for (int c = 0; c < 20; ++c) wait(clk.posedge_event());
+        // Wait enough cycles: arbiter(1) + base latency(5) + N_ELEMS/BANDWIDTH(32) + margin
+        for (int c = 0; c < EXPECTED_LATENCY + 15; ++c) wait(clk.posedge_event());
 
         // Verify via DataManager: data on disk should match write_data
         auto verify_addr  = make_addr(WRITE_FILE, N_ELEMS);
@@ -290,7 +305,7 @@ private:
 
         // Collect read result from src-0 — this must arrive before we feed
         // write data to src-1 (if priority is correct).
-        std::vector<float> pri_result = collect_chunks(read_fifo_0, N_ELEMS);
+        std::vector<float> pri_result = collect_all(read_fifo_0);
         bool pri_read_ok = (static_cast<int>(pri_result.size()) == N_ELEMS);
         for (int i = 0; i < static_cast<int>(pri_result.size()) && pri_read_ok; ++i)
             if (std::fabs(pri_result[i] - static_cast<float>(i)) > 1e-5f) pri_read_ok = false;
@@ -298,10 +313,10 @@ private:
         // Now feed write data for src-1 (DRAMSim is waiting for it)
         std::vector<float> pri_write(N_ELEMS);
         for (int i = 0; i < N_ELEMS; ++i) pri_write[i] = static_cast<float>(9000 + i);
-        push_chunks(write_fifo_1, pri_write, /*tid=*/30);
+        push_all(write_fifo_1, pri_write, /*tid=*/30);
 
-        // Wait for write to commit to disk
-        for (int c = 0; c < 20; ++c) wait(clk.posedge_event());
+        // Wait enough cycles: base latency(5) + N_ELEMS/BANDWIDTH(32) + margin
+        for (int c = 0; c < EXPECTED_LATENCY + 15; ++c) wait(clk.posedge_event());
 
         priority_read_before_write = pri_read_ok;
 
@@ -337,6 +352,8 @@ int sc_main(int /*argc*/, char* /*argv*/[]) {
           "DRAMSim write: data committed to write_test.bin via DataManager");
     CHECK(tb.priority_read_before_write,
           "DRAMSim priority: read request served before write request");
+    CHECK(tb.busy_test_pass,
+          "DRAMSim busy: busy HIGH when pending, LOW after completion");
 
     // ------------------------------------------------------------------
     // Summary

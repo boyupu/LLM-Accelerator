@@ -8,10 +8,13 @@
 //
 // Tests:
 //   0. Idle busy: dst_addr_ptr == nullptr after init
-//   1. Send path (send_thread): Data + NoCInst → correctly-formed Packet
+//   1. Send path (send_thread): Data + NoCInst → correctly-formed Packet;
+//      pending_noc_insts grows and contains the dispatched NoCInst
 //   2. Recv path (recv_thread): Packet → busy (dst_addr_ptr) → Data → idle (nullptr)
 //   3. Concurrent: send + receive fire simultaneously in independent threads
 //   4. Multiple sequential sends
+//   5. Send-side NoCBusy_t tracking: each send appends its NoCInst to
+//      pending_noc_insts; isBusy(addr) reflects the count
 
 #define SC_INCLUDE_DYNAMIC_PROCESSES
 #include <systemc.h>
@@ -175,11 +178,18 @@ SC_MODULE(RouterTB) {
                     "flit_size = " + std::to_string(pkt->flit_size));
                 chk(pkt->payload.dst_addr_ptr == dst_buf, "payload.dst_addr_ptr matches inst.dst_buf");
             }
-            // send_thread must leave router_busy untouched (still idle)
+            // send_thread must NOT touch the recv-side fields
+            // (busy remains false, dst_addr_ptr remains nullptr), BUT it
+            // MUST push the NoCInst into pending_noc_insts.
             {
                 auto b = busy_buf.read();
                 chk(b && !b->isBusy() && b->dst_addr_ptr == nullptr,
-                    "router_busy stays idle (nullptr) during send-only");
+                    "router_busy recv-side stays idle (nullptr) during send-only");
+                chk(b && b->num_pending_insts() == 1,
+                    "pending_noc_insts size == 1 after first send");
+                chk(b && !b->pending_noc_insts.empty() &&
+                    b->pending_noc_insts.back() == inst,
+                    "pending_noc_insts.back() is the dispatched NoCInst");
             }
         }
 
@@ -328,6 +338,84 @@ SC_MODULE(RouterTB) {
             }
             chk(produced == N,
                 std::to_string(produced) + "/" + std::to_string(N) + " packets produced");
+        }
+
+        wait(5, SC_NS);
+
+        // ─────────────────────────────────────────────────────────────────
+        // Test 5: Send-side NoCBusy_t pending_noc_insts tracking
+        //
+        // Every successful send must append the dispatched NoCInst to
+        // router_busy->pending_noc_insts so that a controlling module can
+        // audit which instructions are in flight over the NoC.
+        //
+        // After Tests 1–4 there are already several entries in
+        // pending_noc_insts; take the count as a baseline and verify that
+        // each subsequent send increments it by exactly one and that the
+        // appended inst pointer matches what was written.
+        // ─────────────────────────────────────────────────────────────────
+        std::cout << "\n\u2500\u2500 Test 5: Send-side NoCBusy_t pending_noc_insts tracking \u2500\u2500\n";
+        {
+            auto b0 = busy_buf.read();
+            int base = b0 ? b0->num_pending_insts() : 0;
+            std::cout << "  (baseline pending count from previous tests: "
+                      << base << ")\n";
+
+            auto src_buf5 = std::make_shared<LLM_SIM_BUF::ArrayAddr_t>(
+                0, LLM_SIM_BUF::ArrayAddr_t::ArrayBufType_t::OUT);
+            auto dst_buf5 = std::make_shared<LLM_SIM_BUF::ArrayAddr_t>(
+                0, LLM_SIM_BUF::ArrayAddr_t::ArrayBufType_t::IN);
+
+            // ── First send ───────────────────────────────────────────────
+            auto data5a = make_data({11.f, 22.f, 33.f});
+            auto inst5a = make_inst(1, 10, src_buf5, dst_buf5, 0, 3);
+
+            chk(inst_buf.nb_write(inst5a), "Test5a: inst written");
+            chk(send_in_fifo.nb_write(data5a), "Test5a: data written");
+            wait(3, SC_NS);
+
+            {
+                auto b = busy_buf.read();
+                chk(b && b->num_pending_insts() == base + 1,
+                    "Test5a: pending count incremented to " +
+                    std::to_string(base + 1));
+                chk(b && !b->pending_noc_insts.empty() &&
+                    b->pending_noc_insts.back() == inst5a,
+                    "Test5a: pending_noc_insts.back() == inst5a");
+                chk(b && !b->isBusy(),
+                    "Test5a: recv-side busy remains false during send-only");
+                chk(b && b->dst_addr_ptr == nullptr,
+                    "Test5a: dst_addr_ptr still nullptr during send-only");
+            }
+
+            // Drain the send-out packet so FIFO stays clean
+            { LLM_SIM_NOC::PacketPtr_t<float> tmp; send_out_fifo.nb_read(tmp); }
+
+            // ── Second send ──────────────────────────────────────────────
+            auto data5b = make_data({44.f, 55.f});
+            auto inst5b = make_inst(1, 11, src_buf5, dst_buf5, 3, 2);
+
+            chk(inst_buf.nb_write(inst5b), "Test5b: inst written");
+            chk(send_in_fifo.nb_write(data5b), "Test5b: data written");
+            wait(3, SC_NS);
+
+            {
+                auto b = busy_buf.read();
+                chk(b && b->num_pending_insts() == base + 2,
+                    "Test5b: pending count incremented to " +
+                    std::to_string(base + 2));
+                chk(b && !b->pending_noc_insts.empty() &&
+                    b->pending_noc_insts.back() == inst5b,
+                    "Test5b: pending_noc_insts.back() == inst5b");
+                // isBusy(addr_ptr) uses num_pending_insts() > 0
+                auto any_addr = std::make_shared<LLM_SIM_BUF::ArrayAddr_t>(
+                    0, LLM_SIM_BUF::ArrayAddr_t::ArrayBufType_t::IN);
+                chk(b && b->isBusy(any_addr),
+                    "Test5b: isBusy(addr) == true when pending_noc_insts non-empty");
+            }
+
+            // Drain
+            { LLM_SIM_NOC::PacketPtr_t<float> tmp; send_out_fifo.nb_read(tmp); }
         }
 
         // ─────────────────────────────────────────────────────────────────

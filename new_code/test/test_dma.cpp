@@ -1,16 +1,18 @@
 // test_dma.cpp ── SystemC testbench for DMA<float>
 //
-// Port layout (post DRAM/NoC fifo refactor):
+// Port layout (simplified DRAM/NoC – data-only fifos, timing modelled inside DMA):
 //   in_bufs  [2]:  [0]=ARRAY::OUT , [1]=VECTOR::OUT
 //   out_bufs [3]:  [0]=ARRAY::IN  , [1]=VECTOR::IN , [2]=VECTOR::WEIGHT
-//   dram_req_out   – sc_fifo_out<ReqPtr_t>            (DUT  → TB  req monitor)
-//   dram_read_in   – sc_fifo_in<DataF>                (TB   → DUT simulated DRAM data)
-//   dram_write_out – sc_fifo_out<DataF>               (DUT  → TB  write data monitor)
-//   noc_recv_in    – sc_fifo_in<DataF>                (TB   → DUT Router delivery)
-//   noc_send_out   – sc_fifo_out<DataF>               (DUT  → TB  data to Router)
-//   noc_inst_out   – buffer_out<NoCInstPtr_t>         (DUT  → TB  routing instruction)
+//   dram_read_in   – sc_fifo_in <DataF>  (TB   → DUT: simulated DRAM read data)
+//   dram_write_out – sc_fifo_out<DataF>  (DUT  → TB:  DRAM write payload monitor)
+//   noc_recv_in    – sc_fifo_in <DataF>  (TB   → DUT: simulated Router delivery)
+//   noc_send_out   – sc_fifo_out<DataF>  (DUT  → TB:  NoC send payload monitor)
 //
-// Avoid "using namespace LLM_SIM_INST" – pollutes "DMA" name.
+// Transfer type is inferred from src/dst addr types inside DMA:
+//   src=DRAMAddr  → DRAM read  (wait for dram_read_in,  then cal_lat cycles, then move)
+//   dst=DRAMAddr  → DRAM write (cal_lat cycles,          then push to dram_write_out)
+//   src=NocAddr   → NoC recv   (wait for noc_recv_in,   then cal_lat cycles, then move)
+//   dst=NocAddr   → NoC send   (cal_lat cycles,          then push to noc_send_out)
 
 #define SC_INCLUDE_DYNAMIC_PROCESSES
 #include <systemc.h>
@@ -26,8 +28,6 @@
 #include "utils/buffer.h"
 #include "utils/bufferAddr.h"
 #include "utils/busyState.h"
-#include "utils/Req.h"
-#include "NoC_sim/noc_utils.h"
 
 using namespace LLM_SIM_DATA;
 using namespace LLM_SIM_BUF;
@@ -36,8 +36,6 @@ using namespace LLM_SIM_BUSY;
 using DataF    = DataPtr_t<float>;
 using DMAInstP = LLM_SIM_INST::DMAInstPtr_t;
 using DMAInst  = LLM_SIM_INST::DMAInst_t;
-using NoCInstP = LLM_SIM_INST::NoCInstPtr_t;
-using NoCInst  = LLM_SIM_INST::NoCInst_t;
 
 // ─── pass/fail counters ───────────────────────────────────────────────────────
 static int g_pass = 0, g_fail = 0;
@@ -60,15 +58,13 @@ SC_MODULE(DMATB) {
     sc_buffer<DMABusyPtr_t> busy_buf;
     buffer<DMAInstP>        inst_buf;
 
-    // DRAM sc_fifo channels (capacity 16 – prevents dead-lock on small transfers)
-    sc_fifo<LLM_SIM_DRAM::ReqPtr_t> dram_req_fifo;   // DUT writes  → TB monitors
-    sc_fifo<DataF>                   dram_read_fifo;  // TB writes   → DUT reads
-    sc_fifo<DataF>                   dram_write_fifo; // DUT writes  → TB monitors
+    // DRAM data fifos (cap 16 – prevents dead-lock on small transfers)
+    sc_fifo<DataF> dram_read_fifo;  // TB writes  → DUT reads  (simulated DRAM read data)
+    sc_fifo<DataF> dram_write_fifo; // DUT writes → TB reads   (DRAM write payload)
 
-    // NoC channels
-    sc_fifo<DataF>   noc_recv_fifo;  // TB writes   → DUT reads (simulated Router delivery)
-    sc_fifo<DataF>   noc_send_fifo;  // DUT writes  → TB reads  (data heading to Router)
-    buffer<NoCInstP> noc_inst_buf;   // DUT writes  → TB reads  (routing instruction)
+    // NoC data fifos
+    sc_fifo<DataF> noc_recv_fifo;   // TB writes  → DUT reads  (simulated Router delivery)
+    sc_fifo<DataF> noc_send_fifo;   // DUT writes → TB reads   (NoC send payload)
 
     DMA<float> dut;
 
@@ -79,12 +75,10 @@ SC_MODULE(DMATB) {
           in_ch0("in_ch0"), in_ch1("in_ch1"),
           out_ch0("out_ch0"), out_ch1("out_ch1"), out_ch2("out_ch2"),
           busy_buf("busy_buf"), inst_buf("inst_buf"),
-          dram_req_fifo("dram_req_fifo", 16),
           dram_read_fifo("dram_read_fifo", 16),
           dram_write_fifo("dram_write_fifo", 16),
           noc_recv_fifo("noc_recv_fifo", 16),
           noc_send_fifo("noc_send_fifo", 16),
-          noc_inst_buf("noc_inst_buf"),
           dut("dut")
     {
         dut.clk(clk);
@@ -101,15 +95,13 @@ SC_MODULE(DMATB) {
         dut.dma_busy(busy_buf);
         dut.inst_in(inst_buf);
 
-        // DRAM fifo ports
-        dut.dram_req_out(dram_req_fifo);
+        // DRAM data ports
         dut.dram_read_in(dram_read_fifo);
         dut.dram_write_out(dram_write_fifo);
 
-        // NoC fifo + buffer ports
+        // NoC data ports
         dut.noc_recv_in(noc_recv_fifo);
         dut.noc_send_out(noc_send_fifo);
-        dut.noc_inst_out(noc_inst_buf);
 
         SC_THREAD(run_tests);
     }
@@ -127,7 +119,15 @@ SC_MODULE(DMATB) {
         return p;
     }
 
-    // Wait until DMA busy state matches want_active (true=busy, false=idle)
+    // Expected latency: overhead + max(ceil(len/RBW), ceil(len/WBW))
+    static uint64_t expected_lat(std::size_t len) {
+        using namespace LLM_SIM_DMA;
+        uint64_t rl = (len + RBW - 1) / RBW;
+        uint64_t wl = (len + WBW - 1) / WBW;
+        return overhead + std::max(rl, wl);
+    }
+
+    // Wait until DMA busy matches want_active; return false on timeout
     bool wait_active(bool want_active, int timeout_ns = 200000) {
         for (int i = 0; i < timeout_ns; ++i) {
             auto b = busy_buf.read();
@@ -138,12 +138,23 @@ SC_MODULE(DMATB) {
         return false;
     }
 
-    // Send a normal (non-DRAM/non-NoC) DMAInst and wait for completion
-    bool send_inst(const std::string& label,
-                   BaseAddrPtr_t src, BaseAddrPtr_t dst,
-                   std::size_t length, std::size_t index = 0) {
-        std::cout << "\n── " << label << " (len=" << length << ") ──\n";
-        auto inst = std::make_shared<DMAInst>(src, dst, length, index);
+    // Wait for busy_buf to show a DRAM or NoC addr as busy / not busy
+    bool wait_addr_busy(BaseAddrPtr_t addr, bool want_busy, int timeout_ns = 200000) {
+        for (int i = 0; i < timeout_ns; ++i) {
+            auto b = busy_buf.read();
+            bool is_busy = b && b->isBusy(addr);
+            if (is_busy == want_busy) return true;
+            wait(1, SC_NS);
+        }
+        return false;
+    }
+
+    // Send a DMAInst and wait for it to complete (busy HIGH then LOW)
+    bool send_and_wait(const std::string& label,
+                       BaseAddrPtr_t src, BaseAddrPtr_t dst,
+                       std::size_t len, std::size_t idx = 0) {
+        std::cout << "\n── " << label << " (len=" << len << ") ──\n";
+        auto inst = std::make_shared<DMAInst>(src, dst, len, idx);
         chk(inst_buf.nb_write(inst), label + ": inst written");
         chk(wait_active(true),  label + ": dma_busy HIGH");
         chk(wait_active(false), label + ": dma_busy LOW (done)");
@@ -153,32 +164,31 @@ SC_MODULE(DMATB) {
     void run_tests() {
         wait(5, SC_NS); // let DUT initialise
 
-        const std::size_t N = 8;
+        const std::size_t N   = 8;
+        const uint64_t    LAT = expected_lat(N); // 5+1 = 6 cycles for N=8,RBW=WBW=8
 
-        // ── TEST 1: ARRAY:OUT → DMA K_BUFFER ─────────────────────────────────
-        // Normal TransChannel path (unchanged from original design)
+        // ── TEST 1: ARRAY:OUT → DMA K_BUFFER  (normal transfer) ──────────────
         {
             in_ch0.write(make_iota(N, 10.f));
             wait(2, SC_NS);
 
             auto src = std::make_shared<ArrayAddr_t>(0, ArrayAddr_t::ArrayBufType_t::OUT);
             auto dst = std::make_shared<DMAAddr_t>(0, DMAAddr_t::DMABufType_t::K_BUFFER);
-            send_inst("ARRAY:OUT -> DMA K_BUFFER", src, dst, N);
+            send_and_wait("ARRAY:OUT -> DMA K_BUFFER", src, dst, N);
             chk(true, "ARRAY:OUT->K_BUFFER: no crash");
         }
         wait(2, SC_NS);
 
-        // ── TEST 2: DMA K_BUFFER → VECTOR:IN ─────────────────────────────────
-        // K_BUFFER contains {10, 11, …, 17} from Test 1
+        // ── TEST 2: DMA K_BUFFER → VECTOR:IN  (normal transfer) ──────────────
         {
             auto src = std::make_shared<DMAAddr_t>(0, DMAAddr_t::DMABufType_t::K_BUFFER);
             auto dst = std::make_shared<VectorAddr_t>(0, VectorAddr_t::VectorBufType_t::IN);
-            send_inst("DMA K_BUFFER -> VECTOR:IN", src, dst, N);
+            send_and_wait("DMA K_BUFFER -> VECTOR:IN", src, dst, N);
 
             auto out = out_ch1.read();
             chk(out != nullptr, "K_BUFFER->VECTOR: output not null");
             if (out) {
-                bool ok = ((int)out->value.size() >= (int)N);
+                bool ok = (out->value.size() >= N);
                 if (ok) for (std::size_t i = 0; i < N; ++i)
                     if (std::abs(out->value[i] - float(10 + i)) > 1e-6f) { ok = false; break; }
                 chk(ok, "K_BUFFER->VECTOR: values {10..17} correct");
@@ -186,132 +196,181 @@ SC_MODULE(DMATB) {
         }
         wait(2, SC_NS);
 
-        // ── TEST 3: DRAM READ → ARRAY:IN ─────────────────────────────────────
-        // Pre-fill dram_read_fifo so dram_thread can immediately satisfy chunks.
-        // DUT writes the Req to dram_req_fifo; TB drains it afterwards to verify.
+        // ── TEST 3: DRAM WRITE – ARRAY:OUT → DRAM ────────────────────────────
+        // DMA should:  wait LAT cycles (timer), then push payload to dram_write_out
+        // The DRAM buffer (WRITE) must appear busy while the channel is active.
         {
-            std::cout << "\n── DRAM READ -> ARRAY:IN (len=" << N << ") ──\n";
+            std::cout << "\n── DRAM WRITE ARRAY:OUT -> DRAM (len=" << N
+                      << ", expected_lat=" << LAT << ") ──\n";
 
-            // Simulate DRAMSim delivering the whole payload as one chunk
-            dram_read_fifo.write(make_iota(N, 1.f));
+            in_ch0.write(make_iota(N, 40.f)); // source data
             wait(2, SC_NS);
 
-            auto dram_addr = std::make_shared<LLM_SIM_DRAM::DRAMAddr_t>(
-                "/dev/null", 0, N * sizeof(float));
-            auto req = std::make_shared<LLM_SIM_DRAM::Req_t>(dram_addr, N, /*is_read=*/true);
-            auto dst = std::make_shared<ArrayAddr_t>(0, ArrayAddr_t::ArrayBufType_t::IN);
-            auto inst = std::make_shared<DMAInst>(req, dst, /*index=*/0);
+            auto src_arr  = std::make_shared<ArrayAddr_t>(0, ArrayAddr_t::ArrayBufType_t::OUT);
+            auto dst_dram = std::make_shared<DRAMAddr_t>(0, DRAMAddr_t::DramBufType_t::WRITE);
+            auto inst = std::make_shared<DMAInst>(src_arr, dst_dram, N, 0);
+
+            chk(inst_buf.nb_write(inst), "DRAM WRITE: inst written");
+
+            // busy must be raised
+            chk(wait_addr_busy(dst_dram, true),  "DRAM WRITE: DRAMAddr(WRITE) busy HIGH");
+
+            // wait for completion
+            chk(wait_active(false), "DRAM WRITE: dma_busy LOW (done)");
+
+            // payload must have arrived in dram_write_fifo
+            DataF payload;
+            chk(dram_write_fifo.nb_read(payload), "DRAM WRITE: payload in dram_write_out");
+            if (payload) {
+                chk(payload->value.size() == N, "DRAM WRITE: payload size == N");
+                bool ok = true;
+                for (std::size_t i = 0; i < N; ++i)
+                    if (std::abs(payload->value[i] - float(40 + i)) > 1e-6f) { ok = false; break; }
+                chk(ok, "DRAM WRITE: payload values {40..47} correct");
+            }
+        }
+        wait(2, SC_NS);
+
+        // ── TEST 4: DRAM READ – DRAM → ARRAY:IN ──────────────────────────────
+        // DMA should:  wait for dram_read_in data, then LAT cycles, then move to ARRAY:IN.
+        // The DRAM buffer (READ) must appear busy while the channel is active.
+        {
+            std::cout << "\n── DRAM READ DRAM -> ARRAY:IN (len=" << N
+                      << ", expected_lat=" << LAT << ") ──\n";
+
+            auto src_dram = std::make_shared<DRAMAddr_t>(0, DRAMAddr_t::DramBufType_t::READ);
+            auto dst_arr  = std::make_shared<ArrayAddr_t>(0, ArrayAddr_t::ArrayBufType_t::IN);
+            auto inst = std::make_shared<DMAInst>(src_dram, dst_arr, N, 0);
 
             chk(inst_buf.nb_write(inst), "DRAM READ: inst written");
-            chk(wait_active(true),  "DRAM READ: dma_busy HIGH");
+            chk(wait_addr_busy(src_dram, true), "DRAM READ: DRAMAddr(READ) busy HIGH");
+
+            // deliver DRAM read data a few cycles later (simulates DRAM latency)
+            wait(3, SC_NS);
+            dram_read_fifo.write(make_iota(N, 1.f));
+
             chk(wait_active(false), "DRAM READ: dma_busy LOW (done)");
 
-            // Verify the Req DUT emitted
-            LLM_SIM_DRAM::ReqPtr_t req_out;
-            chk(dram_req_fifo.nb_read(req_out), "DRAM READ: req present on dram_req_out");
-            if (req_out) {
-                chk(req_out->is_read,      "DRAM READ: req.is_read = true");
-                chk(req_out->len == N,     "DRAM READ: req.len = N");
-            }
-
-            // Verify data reached ARRAY::IN
             auto out = out_ch0.read();
             chk(out != nullptr, "DRAM READ->ARRAY: output not null");
             if (out) {
-                bool ok = ((int)out->value.size() >= (int)N);
-                if (ok) for (std::size_t i = 0; i < N; ++i)
+                chk(out->value.size() == N, "DRAM READ->ARRAY: output size == N");
+                bool ok = true;
+                for (std::size_t i = 0; i < N; ++i)
                     if (std::abs(out->value[i] - float(i + 1)) > 1e-6f) { ok = false; break; }
                 chk(ok, "DRAM READ->ARRAY: values {1..N} correct");
             }
         }
         wait(2, SC_NS);
 
-        // ── TEST 4: NoC RECV – noc_recv_in → VECTOR:IN ───────────────────────
-        // The Router delivers a DataPtr via noc_recv_in; DMA moves it to dst.
-        // Uses DMAInst RECV constructor (src_ptr=nullptr → noc_thread RECV path).
+        // ── TEST 5: NoC SEND – ARRAY:OUT → NoC ───────────────────────────────
+        // DMA should:  wait LAT cycles (timer), then push payload to noc_send_out.
+        // The NoC buffer (WRITE) must appear busy while the channel is active.
         {
-            std::cout << "\n── NoC RECV -> VECTOR:IN (len=" << N << ") ──\n";
+            std::cout << "\n── NoC SEND ARRAY:OUT -> NoC (len=" << N
+                      << ", expected_lat=" << LAT << ") ──\n";
 
-            // Pre-fill the simulated Router delivery
-            noc_recv_fifo.write(make_iota(N, 20.f));
+            in_ch0.write(make_iota(N, 30.f));
             wait(2, SC_NS);
 
-            auto noc_src_buf = std::make_shared<NocAddr_t>(1, NocAddr_t::NocBufType_t::READ);
-            auto noc_dst_buf = std::make_shared<VectorAddr_t>(0, VectorAddr_t::VectorBufType_t::IN);
-            auto noc_inst = std::make_shared<NoCInst>(
-                /*src_id=*/1, /*dst_id=*/0,
-                noc_src_buf, noc_dst_buf,
-                /*index=*/0, /*length=*/static_cast<int>(N));
-            noc_inst->cast_type = LLM_SIM_NOC::CastType::UNICAST;
+            auto src_arr = std::make_shared<ArrayAddr_t>(0, ArrayAddr_t::ArrayBufType_t::OUT);
+            auto dst_noc = std::make_shared<NocAddr_t>(0, NocAddr_t::NocBufType_t::WRITE);
+            auto inst = std::make_shared<DMAInst>(src_arr, dst_noc, N, 0);
 
-            // DMAInst RECV constructor: src_ptr=nullptr → noc_thread chooses RECV path
-            auto inst = std::make_shared<DMAInst>(noc_inst, noc_dst_buf, N, /*index=*/0);
+            chk(inst_buf.nb_write(inst), "NoC SEND: inst written");
+            chk(wait_addr_busy(dst_noc, true),  "NoC SEND: NocAddr(WRITE) busy HIGH");
+            chk(wait_active(false), "NoC SEND: dma_busy LOW (done)");
+
+            DataF sent;
+            chk(noc_send_fifo.nb_read(sent), "NoC SEND: payload in noc_send_out");
+            if (sent) {
+                chk(sent->value.size() == N, "NoC SEND: payload size == N");
+                bool ok = true;
+                for (std::size_t i = 0; i < N; ++i)
+                    if (std::abs(sent->value[i] - float(30 + i)) > 1e-6f) { ok = false; break; }
+                chk(ok, "NoC SEND: payload values {30..37} correct");
+            }
+        }
+        wait(2, SC_NS);
+
+        // ── TEST 6: NoC RECV – NoC → VECTOR:IN ───────────────────────────────
+        // DMA should:  wait for noc_recv_in data, then LAT cycles, then move to VECTOR:IN.
+        // The NoC buffer (READ) must appear busy while the channel is active.
+        {
+            std::cout << "\n── NoC RECV NoC -> VECTOR:IN (len=" << N
+                      << ", expected_lat=" << LAT << ") ──\n";
+
+            auto src_noc = std::make_shared<NocAddr_t>(0, NocAddr_t::NocBufType_t::READ);
+            auto dst_vec = std::make_shared<VectorAddr_t>(0, VectorAddr_t::VectorBufType_t::IN);
+            auto inst = std::make_shared<DMAInst>(src_noc, dst_vec, N, 0);
 
             chk(inst_buf.nb_write(inst), "NoC RECV: inst written");
-            chk(wait_active(true),  "NoC RECV: dma_busy HIGH");
+            chk(wait_addr_busy(src_noc, true), "NoC RECV: NocAddr(READ) busy HIGH");
+
+            // Router delivers the packet a few cycles later
+            wait(3, SC_NS);
+            noc_recv_fifo.write(make_iota(N, 20.f));
+
             chk(wait_active(false), "NoC RECV: dma_busy LOW (done)");
 
             auto out = out_ch1.read();
             chk(out != nullptr, "NoC RECV->VECTOR: output not null");
             if (out) {
-                bool ok = ((int)out->value.size() >= (int)N);
-                if (ok) for (std::size_t i = 0; i < N; ++i)
+                chk(out->value.size() == N, "NoC RECV->VECTOR: output size == N");
+                bool ok = true;
+                for (std::size_t i = 0; i < N; ++i)
                     if (std::abs(out->value[i] - float(20 + i)) > 1e-6f) { ok = false; break; }
                 chk(ok, "NoC RECV->VECTOR: values {20..27} correct");
             }
         }
         wait(2, SC_NS);
 
-        // ── TEST 5: NoC SEND – ARRAY:OUT → noc_send_out + noc_inst_out ────────
-        // Verifies the newly added noc_inst_out port:
-        //   • DMA must write the NoCInstPtr  to noc_inst_out  (buffer_out)
-        //   • DMA must write the DataPtr     to noc_send_out  (sc_fifo_out)
-        // Uses DMAInst SEND constructor (src_ptr != nullptr → noc_thread SEND path).
+        // ── TEST 7: Two channels in parallel (DRAM WRITE + NoC RECV) ─────────
+        // Both should run concurrently and each consume one sem slot.
         {
-            std::cout << "\n── NoC SEND ARRAY:OUT -> Router (len=" << N << ") ──\n";
+            std::cout << "\n── Parallel: DRAM WRITE + NoC RECV (len=" << N << ") ──\n";
 
-            in_ch0.write(make_iota(N, 30.f));
+            in_ch0.write(make_iota(N, 50.f)); // source for DRAM write
             wait(2, SC_NS);
 
-            auto noc_src_buf = std::make_shared<ArrayAddr_t>(0, ArrayAddr_t::ArrayBufType_t::OUT);
-            auto noc_dst_buf = std::make_shared<NocAddr_t>(1, NocAddr_t::NocBufType_t::WRITE);
-            auto noc_inst = std::make_shared<NoCInst>(
-                /*src_id=*/0, /*dst_id=*/1,
-                noc_src_buf, noc_dst_buf,
-                /*index=*/0, /*length=*/static_cast<int>(N));
-            noc_inst->cast_type = LLM_SIM_NOC::CastType::UNICAST;
+            auto src_arr  = std::make_shared<ArrayAddr_t>(0, ArrayAddr_t::ArrayBufType_t::OUT);
+            auto dst_dram = std::make_shared<DRAMAddr_t>(0, DRAMAddr_t::DramBufType_t::WRITE);
+            auto inst_dw  = std::make_shared<DMAInst>(src_arr, dst_dram, N, 0);
 
-            // DMAInst SEND constructor: src_ptr=ARRAY::OUT, noc_inst_ptr set
-            auto inst = std::make_shared<DMAInst>(noc_src_buf, noc_inst, N, /*index=*/0);
+            auto src_noc  = std::make_shared<NocAddr_t>(0, NocAddr_t::NocBufType_t::READ);
+            auto dst_vec  = std::make_shared<VectorAddr_t>(0, VectorAddr_t::VectorBufType_t::IN);
+            auto inst_nr  = std::make_shared<DMAInst>(src_noc, dst_vec, N, 0);
 
-            chk(inst_buf.nb_write(inst), "NoC SEND: inst written");
-            chk(wait_active(true),  "NoC SEND: dma_busy HIGH");
-            chk(wait_active(false), "NoC SEND: dma_busy LOW (done)");
+            // Dispatch both (NUM_MAX_CHANNEL = 2, so both fit)
+            chk(inst_buf.nb_write(inst_dw), "Parallel: DRAM WRITE inst written");
+            wait(1, SC_NS); // let DMA consume the first inst slot
+            chk(inst_buf.nb_write(inst_nr), "Parallel: NoC RECV  inst written");
 
-            // ── Verify noc_inst_out ───────────────────────────────────────────
-            NoCInstP received_inst;
-            chk(noc_inst_buf.nb_read(received_inst),
-                "NoC SEND: noc_inst_out has data (NoCInstPtr written)");
-            if (received_inst) {
-                chk(received_inst->dst_id == 1,
-                    "NoC SEND: noc_inst.dst_id = 1");
-                chk(received_inst->src_id == 0,
-                    "NoC SEND: noc_inst.src_id = 0");
-                chk(received_inst->cast_type == LLM_SIM_NOC::CastType::UNICAST,
-                    "NoC SEND: noc_inst.cast_type = UNICAST");
-                chk(static_cast<std::size_t>(received_inst->length) == N,
-                    "NoC SEND: noc_inst.length = N");
+            // Deliver NoC data
+            wait(2, SC_NS);
+            noc_recv_fifo.write(make_iota(N, 60.f));
+
+            // Wait for both to finish
+            chk(wait_active(false, 500), "Parallel: both channels done");
+
+            // Check DRAM write payload
+            DataF dw_payload;
+            chk(dram_write_fifo.nb_read(dw_payload), "Parallel: DRAM write payload present");
+            if (dw_payload) {
+                bool ok = (dw_payload->value.size() == N);
+                if (ok) for (std::size_t i = 0; i < N; ++i)
+                    if (std::abs(dw_payload->value[i] - float(50 + i)) > 1e-6f) { ok = false; break; }
+                chk(ok, "Parallel: DRAM write values {50..57} correct");
             }
 
-            // ── Verify noc_send_out ───────────────────────────────────────────
-            DataF sent_data;
-            chk(noc_send_fifo.nb_read(sent_data),
-                "NoC SEND: noc_send_out has data (DataPtr written)");
-            if (sent_data) {
-                bool ok = ((int)sent_data->value.size() >= (int)N);
+            // Check NoC recv destination
+            auto nr_out = out_ch1.read();
+            chk(nr_out != nullptr, "Parallel: NoC recv output not null");
+            if (nr_out) {
+                bool ok = (nr_out->value.size() == N);
                 if (ok) for (std::size_t i = 0; i < N; ++i)
-                    if (std::abs(sent_data->value[i] - float(30 + i)) > 1e-6f) { ok = false; break; }
-                chk(ok, "NoC SEND: data values {30..37} correct");
+                    if (std::abs(nr_out->value[i] - float(60 + i)) > 1e-6f) { ok = false; break; }
+                chk(ok, "Parallel: NoC recv values {60..67} correct");
             }
         }
 
@@ -326,4 +385,3 @@ int sc_main(int argc, char* argv[]) {
     sc_start();
     return (g_fail == 0) ? 0 : 1;
 }
-
