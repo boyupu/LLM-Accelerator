@@ -37,6 +37,11 @@ class Router : public sc_module {
 
     private:
         const int router_id;
+        // Shared busy-state object written to router_busy.
+        // send_thread pushes NoCInsts into pending_noc_insts when dispatching;
+        // recv_thread updates busy / dst_addr_ptr when transferring.
+        // Both threads write the same pointer so readers always see the latest fields.
+        std::shared_ptr<LLM_SIM_BUSY::NoCBusy_t> current_busy_;
         void send_thread();  // sends Data+NoCInst → Packet to NoC (independent)
         void recv_thread();  // receives Packet from NoC → Data to local core,
                              // drives router_busy: dst_addr_ptr during transfer,

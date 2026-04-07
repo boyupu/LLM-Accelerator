@@ -4,6 +4,8 @@
 
 template <typename T>
 Router<T>::Router(sc_module_name name, int id) : sc_module(name), router_id(id) {
+    // Initialise the shared busy state object; both send/recv threads share it.
+    current_busy_ = std::make_shared<LLM_SIM_BUSY::NoCBusy_t>();
     SC_THREAD(send_thread);
     sensitive << clk.pos();
     SC_THREAD(recv_thread);
@@ -27,6 +29,13 @@ void Router<T>::send_thread() {
         LLM_SIM_DATA::DataPtr_t<T> data_ptr;
         send_in_ports.nb_read(data_ptr);
 
+        // Record this NoCInst as in-flight so that any module reading
+        // router_busy can observe which instructions are being sent over the NoC.
+        // We mutate current_busy_ in place – recv_thread is the sole port driver,
+        // so readers who dereference the stored shared_ptr see the updated list
+        // without a second write to router_busy.
+        current_busy_->pending_noc_insts.push_back(inst_ptr);
+
         auto packet_ptr = data2packet(data_ptr, inst_ptr);
         if (!send_out_packet.nb_write(packet_ptr)) {
             SC_REPORT_WARNING("Router::send_thread", "send_out_packet FIFO full – packet dropped");
@@ -41,10 +50,9 @@ void Router<T>::send_thread() {
 // Runs independently from send_thread – receiving is never blocked by sending.
 template <typename T>
 void Router<T>::recv_thread() {
-    // Initialise busy to idle: no destination buffer in flight
-    auto idle_busy = std::make_shared<LLM_SIM_BUSY::NoCBusy_t>();
-    // idle_busy->busy == false, idle_busy->dst_addr_ptr == nullptr (default)
-    router_busy.write(idle_busy);
+    // Publish the initial idle state.  current_busy_ was created in the
+    // constructor (busy=false, dst_addr_ptr=nullptr, pending_noc_insts empty).
+    router_busy.write(current_busy_);
 
     while (true) {
         wait(); // posedge clk
@@ -54,11 +62,12 @@ void Router<T>::recv_thread() {
         LLM_SIM_NOC::PacketPtr_t<T> packet_ptr;
         recv_in_packet.nb_read(packet_ptr);
 
-        // Advertise which local buffer this packet targets
-        auto recv_busy = std::make_shared<LLM_SIM_BUSY::NoCBusy_t>();
-        recv_busy->busy = true;
-        recv_busy->dst_addr_ptr = packet_ptr->payload.dst_addr_ptr;
-        router_busy.write(recv_busy);
+        // Advertise which local buffer this packet targets.
+        // Mutate current_busy_ in place (send_thread owns pending_noc_insts;
+        // recv_thread owns busy + dst_addr_ptr).
+        current_busy_->busy = true;
+        current_busy_->dst_addr_ptr = packet_ptr->payload.dst_addr_ptr;
+        router_busy.write(current_busy_);
 
         // Convert and forward to local FIFO.  Always wait() at least once so
         // the busy=true state is visible for a full clock period.  If the
@@ -68,8 +77,11 @@ void Router<T>::recv_thread() {
             wait();
         } while (!recv_out_ports.nb_write(data_ptr));
 
-        // Transfer complete: back to idle (dst_addr_ptr == nullptr)
-        router_busy.write(idle_busy);
+        // Transfer complete: back to idle (dst_addr_ptr == nullptr).
+        // pending_noc_insts is preserved – it reflects send-side history.
+        current_busy_->busy = false;
+        current_busy_->dst_addr_ptr = nullptr;
+        router_busy.write(current_busy_);
     }
 }
 
