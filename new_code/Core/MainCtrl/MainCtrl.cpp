@@ -39,71 +39,209 @@ MainCtrl::MainCtrl(sc_module_name name, std::string inst_file_path)
 // ─────────────────────────────────────────────────────────────────────────────
 // checkHazard
 //
-// Returns true when dispatching `inst` to a port whose predicted busy state is
-// `local_busy` would create a data hazard (resource conflict on a shared
-// buffer).
+// Returns true when dispatching `inst` would create a data hazard.
+// `local_busy` is the predicted busy state for the TARGET port; cross-module
+// dependencies are resolved by querying port_bundle_ directly.
 //
-// Rules:
-//   ARRAY / VECTOR / NOC / DRAM — simple flag: busy == true → hazard.
-//   DMA — per-buffer check: the DMABusy_t::isBusy(addr_ptr) query tests
-//         both src and dst against the currently-tracked buf_busy_map so
-//         two DMA ops sharing any buffer are detected even within one cycle.
+// Rules per spec (Core Controller Dependancies):
+//
+//   ARRAY  — stall if (a) any DMA channel is moving an Array IN/OUT buffer,
+//             OR (b) any DRAM port has a pending request.
+//
+//   VECTOR — stall if any DMA channel is moving a Vector IN/WEIGHT/OUT buffer.
+//
+//   DMA    — stall if (a) the target Array buffer's Array unit is busy,
+//             OR (b) the target Vector buffer's Vector unit is busy,
+//             OR (c) the same DMA channel/buffer is already in-flight
+//             (DMABusy_t::isBusy per-buffer check).
+//             Additionally stall if DMA reads from NoC recv buffer while NoC
+//             is still depositing data to that same recv buffer.
+//
+//   DRAM   — stall if (a) DRAM already has a pending request (DRAMBusy_t::isBusy),
+//             OR (b) any Array unit is busy (Array depends on DRAM; DRAM depends on
+//             Array having finished writing its output).
+//
+//   NOC    — stall if (a) there are pending NoC sends in flight,
+//             OR (b) NoC has received data (dst_addr_ptr set) destined for
+//             a buffer whose owning module (Array / Vector) is busy, or
+//             that a DMA channel is already moving.
 // ─────────────────────────────────────────────────────────────────────────────
+
+// Helper: scan buf_busy_map of a DMABusy_t and return true if any active DMA
+// channel touches a buffer belonging to `mod_type`.
+// Intentionally does NOT rely on DMABusy_t::isBusy(addr) because that method
+// returns true for *any* address when the overall `busy` flag is set, which
+// would produce false-positive stalls for unrelated module types.
+static bool dmaHasEntryForModule(const LLM_SIM_BUSY::DMABusy_t& dma_b,
+                                 LLM_SIM_BUF::ModuleType_t       mod_type) {
+    for (const auto& [ch_id, di] : dma_b.buf_busy_map) {
+        if (!di) continue;
+        if (di->src_ptr->getModuleType() == mod_type ||
+            di->dst_ptr->getModuleType() == mod_type)
+            return true;
+    }
+    return false;
+}
+
 bool MainCtrl::checkHazard(const BaseInstPtr_t& inst,
                             const BaseBusyPtr_t& local_busy) const {
-    // If local_busy has never been initialised the port is fresh — no hazard.
-    if (!local_busy) return false;
-
     switch (inst->getType()) {
+
+        // ── ARRAY ──────────────────────────────────────────────────────────
         case InstType_t::ARRAY: {
-            // ArrayInst_t does not carry buffer address pointers — the ARRAY
-            // module owns its internal IS/OS buffers exclusively.
-            // Cast to ArrayBusy_t and query the unit-level busy flag.
-            auto array_busy = std::dynamic_pointer_cast<LLM_SIM_BUSY::ArrayBusy_t>(local_busy);
-            if (!array_busy) return local_busy->isBusy();
-            return array_busy->isBusy();
+            // (a) DMA currently moving any Array buffer?
+            if (port_bundle_->hasType(InstType_t::DMA)) {
+                for (size_t i = 0; i < port_bundle_->count(InstType_t::DMA); ++i) {
+                    const PortPair_t& dp = (*port_bundle_)(InstType_t::DMA, i);
+                    auto dma_b = std::dynamic_pointer_cast<LLM_SIM_BUSY::DMABusy_t>(dp.local_busy);
+                    if (dma_b && dmaHasEntryForModule(*dma_b, LLM_SIM_BUF::ModuleType_t::ARRAY))
+                        return true;
+                }
+            }
+            // (b) Any DRAM port has pending requests?
+            // Check `busy` (set by updateLocalBusy when inst is in-buffer)
+            // AND `isBusy()` (checks pending_reqs when DRAMStub is executing).
+            if (port_bundle_->hasType(InstType_t::DRAM)) {
+                for (size_t i = 0; i < port_bundle_->count(InstType_t::DRAM); ++i) {
+                    const PortPair_t& dp = (*port_bundle_)(InstType_t::DRAM, i);
+                    auto dram_b = std::dynamic_pointer_cast<LLM_SIM_BUSY::DRAMBusy_t>(dp.local_busy);
+                    if (dram_b && (dram_b->busy || dram_b->isBusy())) return true;
+                }
+            }
+            return false;
         }
 
+        // ── VECTOR ─────────────────────────────────────────────────────────
         case InstType_t::VECTOR: {
-            // VectorInst_t does not carry buffer address pointers.
-            // Cast to VectorBusy_t and query the unit-level busy flag.
-            auto vector_busy = std::dynamic_pointer_cast<LLM_SIM_BUSY::VectorBusy_t>(local_busy);
-            if (!vector_busy) return local_busy->isBusy();
-            return vector_busy->isBusy();
+            // DMA currently moving any Vector buffer?
+            if (port_bundle_->hasType(InstType_t::DMA)) {
+                for (size_t i = 0; i < port_bundle_->count(InstType_t::DMA); ++i) {
+                    const PortPair_t& dp = (*port_bundle_)(InstType_t::DMA, i);
+                    auto dma_b = std::dynamic_pointer_cast<LLM_SIM_BUSY::DMABusy_t>(dp.local_busy);
+                    if (dma_b && dmaHasEntryForModule(*dma_b, LLM_SIM_BUF::ModuleType_t::VECTOR))
+                        return true;
+                }
+            }
+            return false;
         }
 
+        // ── DMA ────────────────────────────────────────────────────────────
         case InstType_t::DMA: {
-            // DMAInst_t carries src_ptr and dst_ptr (BaseAddrPtr_t).
-            // DMABusy_t::isBusy(addr_ptr) walks buf_busy_map and checks
-            // module type + buffer type + id, catching per-buffer conflicts
-            // even when the overall busy flag is still false (a free DMA
-            // channel exists but the target buffer is already in-flight).
-            auto dma_busy = std::dynamic_pointer_cast<LLM_SIM_BUSY::DMABusy_t>(local_busy);
             auto dma_inst = std::dynamic_pointer_cast<LLM_SIM_INST::DMAInst_t>(inst);
-            if (!dma_busy || !dma_inst) return local_busy->isBusy();
-            return dma_busy->isBusy(dma_inst->src_ptr) ||
-                   dma_busy->isBusy(dma_inst->dst_ptr);
+            if (!dma_inst) return local_busy ? local_busy->isBusy() : false;
+
+            // (a) Target is an Array buffer → check every Array unit's busy state.
+            if (dma_inst->src_ptr->getModuleType() == LLM_SIM_BUF::ModuleType_t::ARRAY ||
+                dma_inst->dst_ptr->getModuleType() == LLM_SIM_BUF::ModuleType_t::ARRAY) {
+                auto src_arr = std::dynamic_pointer_cast<LLM_SIM_BUF::ArrayAddr_t>(dma_inst->src_ptr);
+                auto dst_arr = std::dynamic_pointer_cast<LLM_SIM_BUF::ArrayAddr_t>(dma_inst->dst_ptr);
+                for (size_t i = 0; i < port_bundle_->count(InstType_t::ARRAY); ++i) {
+                    const PortPair_t& ap = (*port_bundle_)(InstType_t::ARRAY, i);
+                    auto ab = std::dynamic_pointer_cast<LLM_SIM_BUSY::ArrayBusy_t>(ap.local_busy);
+                    if (ab) {
+                        if (src_arr && ab->isBusy(src_arr)) return true;
+                        if (dst_arr && ab->isBusy(dst_arr)) return true;
+                    }
+                }
+            }
+
+            // (b) Target is a Vector buffer → check every Vector unit's busy state.
+            if (dma_inst->src_ptr->getModuleType() == LLM_SIM_BUF::ModuleType_t::VECTOR ||
+                dma_inst->dst_ptr->getModuleType() == LLM_SIM_BUF::ModuleType_t::VECTOR) {
+                auto src_vec = std::dynamic_pointer_cast<LLM_SIM_BUF::VectorAddr_t>(dma_inst->src_ptr);
+                auto dst_vec = std::dynamic_pointer_cast<LLM_SIM_BUF::VectorAddr_t>(dma_inst->dst_ptr);
+                for (size_t i = 0; i < port_bundle_->count(InstType_t::VECTOR); ++i) {
+                    const PortPair_t& vp = (*port_bundle_)(InstType_t::VECTOR, i);
+                    auto vb = std::dynamic_pointer_cast<LLM_SIM_BUSY::VectorBusy_t>(vp.local_busy);
+                    if (vb) {
+                        if (src_vec && vb->isBusy(src_vec)) return true;
+                        if (dst_vec && vb->isBusy(dst_vec)) return true;
+                    }
+                }
+            }
+
+            // (c) DMA reads from NoC recv buffer → check NoC dst_addr_ptr conflict.
+            // If NoC is still depositing data to that same recv buffer, stall.
+            if (dma_inst->src_ptr->getModuleType() == LLM_SIM_BUF::ModuleType_t::NOC) {
+                auto src_noc = std::dynamic_pointer_cast<LLM_SIM_BUF::NocAddr_t>(dma_inst->src_ptr);
+                if (src_noc && port_bundle_->hasType(InstType_t::NOC)) {
+                    for (size_t i = 0; i < port_bundle_->count(InstType_t::NOC); ++i) {
+                        const PortPair_t& np = (*port_bundle_)(InstType_t::NOC, i);
+                        auto noc_b = std::dynamic_pointer_cast<LLM_SIM_BUSY::NoCBusy_t>(np.local_busy);
+                        if (noc_b && noc_b->dst_addr_ptr) {
+                            auto dst_noc = std::dynamic_pointer_cast<LLM_SIM_BUF::NocAddr_t>(
+                                noc_b->dst_addr_ptr);
+                            // Conflict: NoC is writing to the same recv buffer DMA wants to read.
+                            if (dst_noc && src_noc->getId() == dst_noc->getId()) return true;
+                        }
+                    }
+                }
+            }
+
+            // (d) DMA per-buffer channel conflict (same buffer already in-flight in DMA).
+            {
+                auto dma_busy = std::dynamic_pointer_cast<LLM_SIM_BUSY::DMABusy_t>(local_busy);
+                if (!dma_busy) return local_busy ? local_busy->isBusy() : false;
+                return dma_busy->isBusy(dma_inst->src_ptr) ||
+                       dma_busy->isBusy(dma_inst->dst_ptr);
+            }
         }
 
+        // ── NOC ────────────────────────────────────────────────────────────
         case InstType_t::NOC: {
-            // NoCInst_t carries src_buf and dst_buf (BaseAddrPtr_t).
-            // NocBusy_t::isBusy(addr_ptr) currently delegates to the single
-            // busy flag; the addr_ptr argument is present for future per-channel
-            // extension without changing the call site.
-            auto noc_busy = std::dynamic_pointer_cast<LLM_SIM_BUSY::NocBusy_t>(local_busy);
-            auto noc_inst = std::dynamic_pointer_cast<LLM_SIM_INST::NoCInst_t>(inst);
-            if (!noc_busy || !noc_inst) return local_busy->isBusy();
-            return noc_busy->isBusy(noc_inst->src_buf) ||
-                   noc_busy->isBusy(noc_inst->dst_buf);
+            auto noc_busy = std::dynamic_pointer_cast<LLM_SIM_BUSY::NoCBusy_t>(local_busy);
+            if (!noc_busy) return local_busy ? local_busy->isBusy() : false;
+
+            // (a) Previous NoC send still in flight.
+            if (noc_busy->isBusy()) return true;
+
+            // (b) NoC received data (dst_addr_ptr set) and the destination buffer's
+            //     owning module is still busy — NoC cannot deposit data yet.
+            if (noc_busy->dst_addr_ptr) {
+                auto mod = noc_busy->dst_addr_ptr->getModuleType();
+
+                if (mod == LLM_SIM_BUF::ModuleType_t::ARRAY) {
+                    for (size_t i = 0; i < port_bundle_->count(InstType_t::ARRAY); ++i) {
+                        const PortPair_t& ap = (*port_bundle_)(InstType_t::ARRAY, i);
+                        auto ab = std::dynamic_pointer_cast<LLM_SIM_BUSY::ArrayBusy_t>(ap.local_busy);
+                        if (ab && ab->busy) return true;
+                    }
+                } else if (mod == LLM_SIM_BUF::ModuleType_t::VECTOR) {
+                    for (size_t i = 0; i < port_bundle_->count(InstType_t::VECTOR); ++i) {
+                        const PortPair_t& vp = (*port_bundle_)(InstType_t::VECTOR, i);
+                        auto vb = std::dynamic_pointer_cast<LLM_SIM_BUSY::VectorBusy_t>(vp.local_busy);
+                        if (vb && vb->busy) return true;
+                    }
+                }
+
+                // Also stall if DMA is already moving the same destination buffer.
+                for (size_t i = 0; i < port_bundle_->count(InstType_t::DMA); ++i) {
+                    const PortPair_t& dp = (*port_bundle_)(InstType_t::DMA, i);
+                    auto dma_b = std::dynamic_pointer_cast<LLM_SIM_BUSY::DMABusy_t>(dp.local_busy);
+                    if (dma_b && dma_b->isBusy(noc_busy->dst_addr_ptr)) return true;
+                }
+            }
+            return false;
         }
 
+        // ── DRAM ───────────────────────────────────────────────────────────
         case InstType_t::DRAM: {
-            // DRAMInst_t does not carry buffer address pointers.
-            // DRAMBusy_t::isBusy() treats the whole DRAM as a single shared
-            // resource (any access makes the entire DRAM busy).
+            // (a) Stall if DRAM is already busy (in-buffer or pending request).
             auto dram_busy = std::dynamic_pointer_cast<LLM_SIM_BUSY::DRAMBusy_t>(local_busy);
-            if (!dram_busy) return local_busy->isBusy();
-            return dram_busy->isBusy();
+            if (!dram_busy) return local_busy ? local_busy->isBusy() : false;
+            if (dram_busy->busy || dram_busy->isBusy()) return true;
+
+            // (b) Stall if any Array unit is busy.
+            // Array output may be needed by DRAM (write-back); must not start a
+            // new DRAM transaction while the Array unit is still computing.
+            if (port_bundle_->hasType(InstType_t::ARRAY)) {
+                for (size_t i = 0; i < port_bundle_->count(InstType_t::ARRAY); ++i) {
+                    const PortPair_t& ap = (*port_bundle_)(InstType_t::ARRAY, i);
+                    auto ab = std::dynamic_pointer_cast<LLM_SIM_BUSY::ArrayBusy_t>(ap.local_busy);
+                    if (ab && ab->busy) return true;
+                }
+            }
+            return false;
         }
 
         default:
