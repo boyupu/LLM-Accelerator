@@ -57,9 +57,12 @@ void NoCSim<T>::run() {
                 
                 // get latency and path for all receiver
                 auto [pathunion, allpath] = route_algo->get_path(src_num, pending_packets[src_num]->dst_ids);
-                auto lat = noc_lat->get_latency(alloutq, *(pending_packets[src_num]), allpath);
+                auto [lat, hop_vec] = noc_lat->get_latency(alloutq, *(pending_packets[src_num]), allpath);
+
+                const uint64_t hop_svc_time = hop_svc_cycle(pending_packets[src_num]->flit_size);
+                insert_alloutq(alloutq, hop_vec, hop_svc_time); // insert the new hops into alloutq for future congestion tracking
                 
-                insert_alloutq(alloutq, pathunion);
+                
                 LLM_SIM_NOC::TransState_t trans_state;
                 trans_state.src_id = src_num;
                 trans_state.dst2time = lat;
@@ -104,21 +107,29 @@ template <typename T>
 void NoCSim<T>::check_alloutq(LLM_SIM_NOC::AllOutQ_t& alloutq) {
     for(size_t router_id = 0; router_id < alloutq.size(); ++router_id) {
         for(size_t dir = 0; dir < alloutq[router_id].size(); ++dir) {
-            while(!alloutq[router_id][dir].empty() && alloutq[router_id][dir].front().ready_at <= sc_time_stamp().to_double()) {
+            while(!alloutq[router_id][dir].empty() &&
+                  alloutq[router_id][dir].front().ready_at + alloutq[router_id][dir].front().remaining < static_cast<uint64_t>(sc_time_stamp().to_double())) {
                 alloutq[router_id][dir].pop();
             }
         }
     }
 }
+
 template <typename T>
-void NoCSim<T>::insert_alloutq(LLM_SIM_NOC::AllOutQ_t& alloutq, const LLM_SIM_NOC::PathUnion_t& pathunion) {
-    for(const auto& [router_id, hop]: pathunion) {
-        for(const auto& [dir, dist]: hop.dir_dist) {
-            alloutq[router_id][static_cast<size_t>(dir)].push({static_cast<uint64_t>(sc_time_stamp().to_double()) + static_cast<uint64_t>(LLM_SIM_NOC::FLIT_CYCLE) * dist, 0});
+void NoCSim<T>::insert_alloutq(LLM_SIM_NOC::AllOutQ_t& alloutq, const std::vector<LLM_SIM_NOC::UnionHop_t>& hop_vec, const uint64_t packet_remaining_time) {
+    for(const auto& hop: hop_vec) {
+        for(const auto& [dir, ready_at]: hop.dir_dist) {
+            alloutq[hop.curr_id][static_cast<size_t>(dir)].push({ready_at, packet_remaining_time});
         }
     }
 }
 
+template <typename T>
+uint64_t NoCSim<T>::hop_svc_cycle(const int& flit_size) const {
+    const uint64_t L = std::max(1, flit_size);
+    const uint64_t svc = LLM_SIM_NOC::FLIT_CYCLE + (L - 1) / LLM_SIM_NOC::LANES;
+    return svc;
+}
 
 
 template class NoCSim<int>;

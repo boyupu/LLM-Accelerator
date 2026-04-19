@@ -51,7 +51,9 @@ class NoCSim : public sc_module {
         // Buffers for each node
         void run();
         void check_alloutq(LLM_SIM_NOC::AllOutQ_t& alloutq);
-        void insert_alloutq(LLM_SIM_NOC::AllOutQ_t& alloutq, const LLM_SIM_NOC::PathUnion_t& pathunion);
+        void insert_alloutq(LLM_SIM_NOC::AllOutQ_t& alloutq, const std::vector<LLM_SIM_NOC::UnionHop_t>& hop_vec, const uint64_t packet_remaining_time);
+        // helper function
+        uint64_t hop_svc_cycle(const int& flit_size) const;
 };
 
 #endif
