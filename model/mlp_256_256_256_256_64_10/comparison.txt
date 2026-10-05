@@ -1,0 +1,11 @@
+Model: 256 -> 256 -> 256 -> 256 -> 64 -> 10
+Parameters: 214474; dense MACs per inference: 213632
+CPU baseline: single-thread C++ float32, resident weights, batch size 1
+CPU median batch-average inference time: 18789.02 ns
+Benchmark: 4 warmup, 7 batches of 46 inferences; includes output sink
+Accelerator modeled time (assumed 1 ns clock, includes drain): 4199.00 ns
+Simulator host wall time (one run, includes instruction/tensor file I/O): 39.69 ms
+CPU and simulator outputs: PASS (absolute tolerance 1e-5)
+No hardware speedup is established: Array/DRAM use placeholder latencies.
+CPU excludes file I/O; modeled accelerator includes DMA/DRAM transfers.
+CPU baseline is not an optimized BLAS/PyTorch benchmark.

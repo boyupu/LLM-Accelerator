@@ -1,0 +1,11 @@
+# One query attending to 512 valid cached tokens, head dimension 32.
+# QKV projections, RoPE, residual, normalization and MLP are outside this workload.
+DRAM 1 q.bin 0 128
+DMA DRAM READ 0 ARRAY IN 0 32 0
+ARRAY QK 32 512 k.bin 0 65536
+DMA ARRAY OUT 0 VECTOR IN 0 512 0
+VECTOR SOFTMAX 512
+DMA VECTOR OUT 0 ARRAY IN 0 512 0
+ARRAY SV 512 32 v.bin 0 65536
+DMA ARRAY OUT 0 DRAM WRITE 0 32 0
+DRAM 0 output.bin 0 128

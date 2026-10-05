@@ -1,0 +1,15 @@
+{
+  "dimensions": "256 -> 128 -> 64 -> 10",
+  "parameters": 41802,
+  "macs": 41600,
+  "cpu_ns": 3820.8666666666668,
+  "modeled_ns": 1004,
+  "simulator_host_ms": 16.628171999999999,
+  "warmup": 24,
+  "repetitions_per_batch": 240,
+  "batches": 7,
+  "assumed_clock_ns": 1,
+  "simulator_max_abs_error": 8.1956386566162109e-08,
+  "cpu_max_abs_error": 8.1956386566162109e-08,
+  "pass": true
+}

@@ -167,6 +167,7 @@ int sc_main(int argc, char* argv[]) {
             std::chrono::steady_clock::now() - host_start).count();
         const auto actual = load("output.bin");
         bool pass = actual.size() == expected.size() && cpu_result.size() == expected.size();
+        double simulator_max_error = 0, cpu_max_error = 0;
         std::cout << std::fixed << std::setprecision(7);
         for (size_t i = 0; i < expected.size(); ++i) {
             const float got = i < actual.size() ? actual[i] : sentinel[i];
@@ -174,6 +175,8 @@ int sc_main(int argc, char* argv[]) {
             const float cpu_got = i < cpu_result.size() ? cpu_result[i] : sentinel[i];
             pass = pass && std::isfinite(got) && error <= 1e-5f;
             pass = pass && std::isfinite(cpu_got) && std::abs(cpu_got - expected[i]) <= 1e-5f;
+            simulator_max_error = std::max(simulator_max_error, static_cast<double>(error));
+            cpu_max_error = std::max(cpu_max_error, static_cast<double>(std::abs(cpu_got - expected[i])));
             std::cout << "output[" << i << "]: simulator=" << got
                       << " CPU=" << cpu_got << " reference=" << expected[i] << " error=" << error << '\n';
         }
@@ -199,6 +202,21 @@ int sc_main(int argc, char* argv[]) {
         std::ofstream comparison("comparison.txt");
         comparison << report.str();
         if (!comparison) throw std::runtime_error("Cannot write comparison.txt");
+        std::ofstream metrics("comparison.json");
+        metrics << std::setprecision(17)
+                << "{\n  \"dimensions\": \"" << dimensions.str() << "\",\n"
+                << "  \"parameters\": " << parameters << ",\n"
+                << "  \"macs\": " << macs << ",\n"
+                << "  \"cpu_ns\": " << cpu_timing.ns << ",\n"
+                << "  \"modeled_ns\": " << sc_time_stamp().to_seconds() * 1e9 << ",\n"
+                << "  \"simulator_host_ms\": " << simulator_host_ns / 1e6 << ",\n"
+                << "  \"warmup\": " << cpu_timing.warmup << ",\n"
+                << "  \"repetitions_per_batch\": " << cpu_timing.repetitions << ",\n"
+                << "  \"batches\": 7,\n  \"assumed_clock_ns\": 1,\n"
+                << "  \"simulator_max_abs_error\": " << simulator_max_error << ",\n"
+                << "  \"cpu_max_abs_error\": " << cpu_max_error << ",\n"
+                << "  \"pass\": " << (pass ? "true" : "false") << "\n}\n";
+        if (!metrics) throw std::runtime_error("Cannot write comparison.json");
         return pass ? 0 : 1;
     } catch (const std::exception& error) {
         std::cerr << "MLP ERROR: " << error.what() << '\n';

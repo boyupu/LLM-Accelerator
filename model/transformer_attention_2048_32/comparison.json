@@ -1,0 +1,17 @@
+{
+  "queries": 1,
+  "heads": 1,
+  "tokens": 2048,
+  "head_dim": 32,
+  "macs": 131072,
+  "warmup": 7,
+  "repetitions_per_batch": 76,
+  "softmax_modeled_cycles": 1348,
+  "cpu_ns": 24652.86842105263,
+  "modeled_ns": 3992,
+  "simulator_host_ms": 11.840182,
+  "cpu_max_abs_error": 1.862645149230957e-09,
+  "simulator_max_abs_error": 1.862645149230957e-09,
+  "probability_sum": 0.99999940233828966,
+  "pass": true
+}

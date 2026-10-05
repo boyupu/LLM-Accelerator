@@ -15,12 +15,29 @@ def save_tensor(path, values):
     path.write_bytes(struct.pack("<" + "f" * len(values), *values))
 
 
+def random_model(dims, seed=42, activation="silu"):
+    rng = random.Random(seed)
+    layers = []
+    for number, (rows, cols) in enumerate(zip(dims, dims[1:])):
+        scale = math.sqrt(3.0 / rows)
+        layers.append({
+            "weight": [[f32(rng.uniform(-scale, scale)) for _ in range(cols)] for _ in range(rows)],
+            "bias": [f32(rng.uniform(-0.05, 0.05)) for _ in range(cols)],
+            "activation": "none" if number == len(dims) - 2 else activation,
+        })
+    return {
+        "name": "mlp_" + "_".join(map(str, dims)) + ("_linear" if activation == "none" else ""),
+        "dtype": "float32", "seed": seed,
+        "input": [f32(rng.uniform(-1, 1)) for _ in range(dims[0])], "layers": layers,
+    }
+
+
 def generate(folder):
     model = json.loads((folder / "model.json").read_text(encoding="utf-8"))
     values = [f32(v) for v in model["input"]]
     save_tensor(folder / "input.bin", values)
     instructions = [
-        f"# Model: {model['name']}; hidden layers use SiLU, output is linear.",
+        f"# Model: {model['name']}; activations are defined in model.json.",
         "# Paths are relative to this example directory; DMA lengths are elements.",
         f"DRAM 1 input.bin 0 {len(values) * 4}",
         f"DMA DRAM READ 0 ARRAY IN 0 {len(values)} 0",
@@ -71,7 +88,7 @@ def generate(folder):
     save_tensor(folder / "expected.bin", values)
     (folder / "cpu_model.txt").write_text("\n".join(cpu_layers) + "\n", encoding="ascii")
     (folder / "reference.json").write_text(json.dumps(stages, indent=2) + "\n", encoding="ascii")
-    print(f"Generated {model['name']}: expected output = {values}")
+    print(f"Generated {model['name']}: {len(values)} output values")
 
 
 if __name__ == "__main__":
@@ -79,26 +96,14 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parent)
     parser.add_argument("--dims", type=int, nargs="+", help="Create a fixed random MLP with these dimensions")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--activation", choices=("silu", "none"), default="silu")
     args = parser.parse_args()
     if args.dims:
         if len(args.dims) < 2 or any(dim <= 0 for dim in args.dims):
             parser.error("Provide at least two positive dimensions")
         if (args.output / "model.json").exists():
             parser.error("Random model output must not contain an existing model.json")
-        rng = random.Random(args.seed)
-        layers = []
-        for number, (rows, cols) in enumerate(zip(args.dims, args.dims[1:])):
-            scale = math.sqrt(3.0 / rows)
-            layers.append({
-                "weight": [[f32(rng.uniform(-scale, scale)) for _ in range(cols)] for _ in range(rows)],
-                "bias": [f32(rng.uniform(-0.05, 0.05)) for _ in range(cols)],
-                "activation": "none" if number == len(args.dims) - 2 else "silu",
-            })
-        model = {
-            "name": "mlp_" + "_".join(map(str, args.dims)), "dtype": "float32",
-            "seed": args.seed, "input": [f32(rng.uniform(-1, 1)) for _ in range(args.dims[0])],
-            "layers": layers,
-        }
+        model = random_model(args.dims, args.seed, args.activation)
         args.output.mkdir(parents=True, exist_ok=True)
         (args.output / "model.json").write_text(json.dumps(model, indent=2) + "\n", encoding="ascii")
     generate(args.output.resolve())

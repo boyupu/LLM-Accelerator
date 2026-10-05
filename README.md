@@ -29,3 +29,60 @@ The examples include fixed float32 models, accelerator instructions, input and
 weight tensors, and CPU reference timing. See [MLP documentation](new_code/examples/mlp/README.md)
 for regeneration and comparison methodology. Simulator timings use placeholder
 hardware latencies and do not establish real hardware speedup.
+
+## Model Comparison Suite
+
+Seven synthetic float32 models are available in the repository's `model/`
+directory, covering different widths, depths, and a linear activation control.
+See [model comparison results](model/README.md) for measured CPU time and
+modeled accelerator time. Each model includes weights, instructions and
+numerical reference results. To regenerate exports and rerun all models from
+the repository root in WSL:
+
+```bash
+python3 new_code/examples/mlp/run_suite.py
+```
+
+The suite reuses existing model weights and saves CSV/JSON summaries. The
+CPU/model time ratio is not a validated hardware speedup measurement.
+
+## CNN Example
+
+A single Conv2D + bias example maps a 64x64x3 image to 64x64x16 using
+3x3 kernels, stride 1 and zero padding 1. Software im2col prepares windows for
+the existing Array/Vector/DMA/DRAM instruction flow. The CPU baseline computes
+direct convolution from the original image; all output values are verified.
+
+```bash
+python3 new_code/examples/cnn/generate.py
+cmake -S new_code -B new_code/build
+cmake --build new_code/build --target run_cnn -j2
+./new_code/build/bin/run_cnn
+```
+
+See [CNN model and timing details](model/cnn_64_64_3_conv3_16/README.md).
+
+## Transformer Attention Example
+
+A single-query attention segment exercises ARRAY QK, VECTOR SOFTMAX, and
+ARRAY SV with 16 valid cached tokens and head dimension 32. CPU and simulator
+scores, probabilities and context are checked against a Python reference.
+
+```bash
+python3 new_code/examples/attention/generate.py
+cmake -S new_code -B new_code/build
+cmake --build new_code/build --target run_attention -j2
+./new_code/build/bin/run_attention
+```
+
+See [attention scope, timings and validation](model/transformer_attention_16_32/README.md).
+This segment uses precomputed Q/K/V and does not execute a full Transformer.
+
+To compare 16, 128, 512 and 2048 cached tokens with head dimension 32:
+
+```bash
+python3 new_code/examples/attention/run_token_sweep.py
+```
+
+See [attention token comparison](model/attention_comparison.md). Single-command
+examples are limited to 2048 tokens; larger sequences require tiling support.

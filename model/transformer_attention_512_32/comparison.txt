@@ -1,0 +1,16 @@
+Single-query, single-head attention: 512 cached tokens, head_dim 32
+scores = Q K^T / sqrt(head_dim); P = softmax(scores); context = P V
+QK scores: CPU max error=0, simulator max error=0
+Softmax probabilities: CPU max error=0, simulator max error=0
+SV context: CPU max error=0, simulator max error=0
+CPU measured attention time: 6.045 us
+Accelerator modeled time (assumed 1 GHz): 1.244 us
+Simulator host wall time: 15.768 ms
+CPU benchmark: 30 warmup, 7 batches of 305, median batch-average
+Softmax probability sum: 1.000
+ATTENTION PASS
+Precomputed Q/K/V; no projection, RoPE, mask, residual, normalization or MLP.
+All cached tokens are valid for this query; no future tokens.
+CPU: single-thread float32 C++, resident tensors, no file I/O or allocations.
+Modeled accelerator includes Q/K/V reads, DMA, compute, output write and drain.
+Placeholder latency models; no validated hardware speedup.

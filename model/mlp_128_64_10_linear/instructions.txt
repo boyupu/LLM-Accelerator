@@ -1,0 +1,20 @@
+# Model: mlp_128_64_10_linear; activations are defined in model.json.
+# Paths are relative to this example directory; DMA lengths are elements.
+DRAM 1 input.bin 0 512
+DMA DRAM READ 0 ARRAY IN 0 128 0
+# Linear layer 1: 128 -> 64
+ARRAY IS 128 64 weight1.bin 0 32768
+DMA ARRAY OUT 0 VECTOR IN 0 64 0
+DRAM 1 bias1.bin 0 256
+DMA DRAM READ 0 VECTOR WEIGHT 0 64 0
+VECTOR ADD 64
+DMA VECTOR OUT 0 ARRAY IN 0 64 0
+# Linear layer 2: 64 -> 10
+ARRAY IS 64 10 weight2.bin 0 2560
+DMA ARRAY OUT 0 VECTOR IN 0 10 0
+DRAM 1 bias2.bin 0 40
+DMA DRAM READ 0 VECTOR WEIGHT 0 10 0
+VECTOR ADD 10
+# Store final output through DMA and DRAM.
+DMA VECTOR OUT 0 DRAM WRITE 0 10 0
+DRAM 0 output.bin 0 40

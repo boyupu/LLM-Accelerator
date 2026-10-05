@@ -38,6 +38,7 @@ paths there. An optional argument selects another generated example directory:
 - `cpu_model.txt`: exported layer shapes, activations, and tensor paths for the
   CPU baseline, generated from the same `model.json`.
 - `comparison.txt`: most recent CPU timing and accelerator simulation report.
+- `comparison.json`: timing, configuration, numerical errors and pass status.
 - `output.bin`: result written by simulated DMA and DRAM; replaced on each run.
 - `run_mlp.cpp`: runs Core, waits for instruction dispatch and execution to
   finish, and compares DRAM and CPU output with the reference (tolerance 1e-5).
@@ -67,6 +68,21 @@ is very small, and CPU file I/O is excluded while simulated transfers are includ
 For a defensible speedup result, model realistic array throughput, capacity,
 memory bandwidth and clock frequency, and compare equivalent input/output
 boundaries against an optimized CPU baseline.
+
+## Multiple Model Suite
+
+From the repository root, run:
+
+```bash
+python3 new_code/examples/mlp/run_suite.py
+```
+
+This generates or reuses seven fixed-seed models under the repository's
+`model/` directory and runs each once through the existing benchmark protocol.
+The suite includes small, medium, wide and deep MLPs, plus matched SiLU and
+linear networks with the same input and weights. Results are saved as
+`model/README.md`, `model/comparison.csv` and `model/comparison.json`.
+Use `--root /absolute/path` to choose another model directory.
 
 ## Larger models
 

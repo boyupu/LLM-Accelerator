@@ -1,0 +1,9 @@
+{
+  "queries": 1,
+  "heads": 1,
+  "tokens": 2048,
+  "head_dim": 32,
+  "seed": 42,
+  "mask": "none_all_cached_tokens_valid",
+  "dtype": "float32"
+}

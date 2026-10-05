@@ -25,3 +25,5 @@ __pycache__/
 
 # Generated inference output; source tensors and reference data are retained
 new_code/examples/**/output.bin
+model/**/output.bin
+model/**/run.log

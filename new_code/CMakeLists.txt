@@ -75,6 +75,20 @@ target_compile_definitions(run_mlp PRIVATE
 set_target_properties(run_mlp PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
+add_executable(run_cnn examples/cnn/run_cnn.cpp)
+target_link_libraries(run_cnn PRIVATE core_lib Threads::Threads)
+target_compile_definitions(run_cnn PRIVATE
+    CNN_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../model/cnn_64_64_3_conv3_16")
+set_target_properties(run_cnn PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+add_executable(run_attention examples/attention/run_attention.cpp)
+target_link_libraries(run_attention PRIVATE core_lib Threads::Threads)
+target_compile_definitions(run_attention PRIVATE
+    ATTENTION_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../model/transformer_attention_16_32")
+set_target_properties(run_attention PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
 # === Print configuration summary ===
 message(STATUS "===============================================")
 message(STATUS "Configuration Summary:")
