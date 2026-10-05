@@ -1,5 +1,12 @@
 # LLM playground
 Let's have fun designing your own hardware by simulator !!!
+
+## 專案來源與學習用途
+
+本程式源自學長的加速器模擬器架構與基礎程式，原始架構的設計貢獻歸於學長。
+我們以此專案作為學習用途，在既有架構上理解運作方式、進行實驗與功能驗證，
+並加入 MLP 範例、指令產生及 CPU 比較等學習內容。
+
 ## Current Architecture
 The current architecture is made during CBI project. This may be the basline of other projects !!!
 
