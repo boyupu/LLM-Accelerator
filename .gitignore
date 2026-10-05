@@ -1,0 +1,27 @@
+# Local build directories and CMake-generated files
+build/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Makefile
+*.o
+*.obj
+*.a
+*.so
+*.dll
+*.exe
+*.pdb
+
+# Local Python and editor state
+__pycache__/
+*.pyc
+.venv/
+.vs/
+.env
+.env.*
+!.env.example
+
+# Generated inference output; source tensors and reference data are retained
+new_code/examples/**/output.bin
