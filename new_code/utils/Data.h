@@ -23,6 +23,7 @@ template <typename T>
             // member variables
             uint64_t id = 0; // unique identifier for the data instance
             std::vector<T> value = {};
+            std::vector<uint16_t> packed_bf16; // Array weight packets; never expanded in DRAM transport.
             std::vector<int> size_;
             std::vector<int> size() const { return size_; }
     };

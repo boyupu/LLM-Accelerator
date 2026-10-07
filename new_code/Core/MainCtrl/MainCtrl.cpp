@@ -90,8 +90,13 @@ bool MainCtrl::checkHazard(const BaseInstPtr_t& inst,
         // ── ARRAY ──────────────────────────────────────────────────────────
         case InstType_t::ARRAY: {
             if (local_busy && local_busy->isBusy()) return true;
+            const auto array_inst = std::dynamic_pointer_cast<LLM_SIM_INST::ArrayInst_t>(inst);
+            const bool load_only = array_inst && array_inst->weight_action ==
+                LLM_SIM_INST::ArrayInst_t::WeightAction_t::LOAD_ONLY;
+            const bool reuse = array_inst && array_inst->weight_action ==
+                LLM_SIM_INST::ArrayInst_t::WeightAction_t::REUSE;
             // (a) DMA currently moving any Array buffer?
-            if (port_bundle_->hasType(InstType_t::DMA)) {
+            if (!load_only && port_bundle_->hasType(InstType_t::DMA)) {
                 for (size_t i = 0; i < port_bundle_->count(InstType_t::DMA); ++i) {
                     const PortPair_t& dp = (*port_bundle_)(InstType_t::DMA, i);
                     auto dma_b = std::dynamic_pointer_cast<LLM_SIM_BUSY::DMABusy_t>(dp.local_busy);
@@ -102,7 +107,7 @@ bool MainCtrl::checkHazard(const BaseInstPtr_t& inst,
             // (b) Any DRAM port has pending requests?
             // Check `busy` (set by updateLocalBusy when inst is in-buffer)
             // AND `isBusy()` (checks pending_reqs when DRAMStub is executing).
-            if (port_bundle_->hasType(InstType_t::DRAM)) {
+            if (!reuse && port_bundle_->hasType(InstType_t::DRAM)) {
                 for (size_t i = 0; i < port_bundle_->count(InstType_t::DRAM); ++i) {
                     const PortPair_t& dp = (*port_bundle_)(InstType_t::DRAM, i);
                     auto dram_b = std::dynamic_pointer_cast<LLM_SIM_BUSY::DRAMBusy_t>(dp.local_busy);

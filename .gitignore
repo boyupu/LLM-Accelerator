@@ -27,3 +27,11 @@ __pycache__/
 new_code/examples/**/output.bin
 model/**/output.bin
 model/**/run.log
+model/transformer_block_*/state_*.bin
+model/transformer_block_*/kcache.bin
+model/transformer_block_*/vcache.bin
+model/qkv_weight_reuse_*/*_output.bin
+model/qkv_weight_reuse_*/*_run.log
+model/full_transformer_*/state_*.bin
+model/full_transformer_*/*_logits.bin
+model/full_transformer_*/*_run.log

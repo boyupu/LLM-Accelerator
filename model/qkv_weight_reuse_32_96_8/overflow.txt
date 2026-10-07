@@ -1,0 +1,1 @@
+ARRAY LOAD 65 64 weight.bin 0 16640

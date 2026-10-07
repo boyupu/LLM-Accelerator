@@ -1,0 +1,228 @@
+{
+  "schema_version": 1,
+  "updated_date_taipei": "2026-10-07",
+  "purpose": "Context handoff to a new conversation. Inspect current source before making further changes; this snapshot is not an instruction to implement any proposed next step.",
+  "workspace": {
+    "windows_path": "C:/Users/BOYU/Desktop/LLM-Accelerator-main",
+    "wsl_path": "/mnt/c/Users/BOYU/Desktop/LLM-Accelerator-main",
+    "branch_verified": "BOYU",
+    "remote_from_conversation": "https://github.com/boyupu/LLM-Accelerator",
+    "remote_visibility_from_conversation": "private; not reverified during handoff",
+    "shell": "PowerShell; Linux build and execution through WSL",
+    "build_directory": "new_code/build",
+    "systemc_version": "2.3.4",
+    "git_state": "Many accumulated modified and untracked files. Preserve all existing work. No commit or push requested for this handoff."
+  },
+  "user_preferences": {
+    "response_language": "Traditional Chinese",
+    "verification": "Keep all verification minimal unless explicitly requested otherwise.",
+    "restriction": "Never read PDK files on the school server.",
+    "change_explanation": "For each modification, explain what changed, its operating principle, and trade-offs.",
+    "engineering_goal": "Modify actual Core architecture, not only model generators or benchmark wrappers.",
+    "model_location": "Project-root model directory, not the Windows user home directory.",
+    "history_location": "Project-root history.txt, easy to find; append important metrics for every full Transformer sample execution.",
+    "documentation_attribution": "Acknowledge that the project originated from the senior student's architecture and is used for learning. Preserve existing attribution."
+  },
+  "project_scope": {
+    "description": "SystemC accelerator architecture simulator with text instructions and tensor files. Not a replacement for a general compiler, not RTL, and not a fabricated accelerator.",
+    "top_level_modules": ["MainCtrl", "ArrayUnit", "VectorUnit", "DMA", "DRAMSim", "Router"],
+    "current_model_import": "Example generators produce graph, tensors, references and accelerator instructions; no general arbitrary-model compiler exists.",
+    "previous_examples": ["MLP including 1024->512->256->128->20", "CNN 64x64x3 with 3x3 convolution and 16 output channels", "Attention token sweeps", "QKV weight reuse", "Transformer block", "Complete tiny decoder Transformer"],
+    "generalization": "Matrix and elementwise operations are reusable across MLP/CNN/RNN/Transformer, but supported operators, layout handling, tiling and instruction generation currently limit model coverage. RoPE/QK/SV are more Transformer-oriented."
+  },
+  "implemented_core_changes": {
+    "array_compute": {
+      "files": ["new_code/Core/ArrayUnit/ArrayUnit.cpp", "new_code/Core/ArrayUnit/ArrayUnit.h", "new_code/Core/ArrayUnit/array_params.h"],
+      "old_behavior": "ArrayOp computed the operation functionally, followed by a fixed 5-cycle overhead.",
+      "new_behavior": "Eight MAC lanes process output tiles across clock edges, with one input reduction step per tile per cycle and masked output tails.",
+      "cycle_formula": "ceil(cols/8) * (rows + (QK ? 1 : 0)) + 5",
+      "qk": "Token-major K indexing with 1/sqrt(head_dimension) scaling.",
+      "counters": ["computeCycles", "macOperations", "activeMacCycles", "outputTiles"],
+      "trade_off": "Finite resources make large operations cost more cycles than the old optimistic functional model. FP latency and buffer bandwidth remain abstract assumptions."
+    },
+    "resident_weights": {
+      "capacity_float32_elements": 4096,
+      "capacity_bytes": 16384,
+      "fill_elements_per_cycle": 64,
+      "fill_overhead_cycles": 5,
+      "instructions": ["ARRAY LOAD rows cols path offset size", "ARRAY IS/OS/QK/SV rows cols REUSE"],
+      "principle": "Load a bounded weight bank once and reuse it across multiple inputs or tokens.",
+      "compatibility": "Legacy fetch-and-compute remains supported and invalidates the resident bank. REUSE requires an exact loaded shape.",
+      "trade_off": "Additional SRAM and control; fixed capacity means larger weights require future tiling.",
+      "counters": ["weightReadRequests", "weightReadBytes", "reuseComputations", "residentWeightElements"]
+    },
+    "rms_pipeline": {
+      "files": ["new_code/Core/VectorUnit/VectorUnit.cpp", "new_code/Core/VectorUnit/VectorUnit.h", "new_code/Core/VectorUnit/vector_params.h"],
+      "lanes": 8,
+      "principle": "Stream squared inputs through a three-stage pairwise add tree and partial-sum accumulator, compute one normalization factor, then perform gamma and factor multiplication in two cycles per chunk.",
+      "cycle_formula": "2 + C + 3 + 1 + 8 + 2*C, where C=ceil(dim/8)",
+      "dimension_32_cycles": 26,
+      "dimension_2048_cycles": 782,
+      "old_fixed_cycles": 951,
+      "compatibility": "Legacy RMS retains epsilon outside sqrt and its zero handling. RMS_NORM uses epsilon inside sqrt, via the standard_rms instruction flag.",
+      "trade_off": "More multiplier/tree/register resources and read bandwidth; tree sums and shared reciprocal change rounding. Single-cycle multiply/add and eight-cycle scalar normalization are uncalibrated assumptions.",
+      "counters": ["rmsCalls", "rmsCycles", "rmsSquareElements"]
+    },
+    "softmax_pipeline_latest_change": {
+      "max_lanes": 8,
+      "exponent_lanes": 4,
+      "normalization_lanes": 8,
+      "assumed_exponent_pipeline_cycles": 8,
+      "assumed_reciprocal_cycles": 4,
+      "scratch_bytes": 8192,
+      "principle": "Find maximum, stream exp(x-max) through exponent lanes and a sum tree while saving exponents, then multiply by the denominator reciprocal.",
+      "cycle_formula": "2 + (M+3+1) + (E+8+2+1) + 4 + M, where M=ceil(dim/8), E=ceil(dim/4)",
+      "dimension_1_to_4_cycles": 24,
+      "dimension_32_cycles": 37,
+      "dimension_2048_cycles": 1045,
+      "old_latency_formula": "69*ceil(dim/128)+244; 313 cycles for the short vectors in the full sample, but 1348 at dimension 2048. Earlier chat descriptions calling 313 a universal fixed latency were inaccurate.",
+      "numeric_handling": "Supports negative-infinity masks; rejects NaN, positive infinity and all-masked vectors. Tree reduction/shared reciprocal introduce small rounding changes.",
+      "trade_off": "Extra exponent units, trees, registers, control and scratch bandwidth. Larger vectors cost more than short ones; speedup is workload-dependent.",
+      "hardware_limit": "Uses exact host std::exp with modeled delayed availability, not an RTL exponent approximation. Timing, area, power and SRAM ports are not physically validated.",
+      "counters": ["softmaxCalls", "softmaxCycles", "softmaxExpElements"]
+    },
+    "control": {
+      "files": ["new_code/Core/MainCtrl/MainCtrl.cpp", "new_code/Core/MainCtrl/Decoder/ArrayDec/ArrayDec.cpp", "new_code/Core/MainCtrl/Decoder/VectorDec/VectorDec.cpp", "new_code/utils/BaseInst.h"],
+      "changes": "LOAD/REUSE decoding and action field; RMS_NORM decoding; delta-cycle busy propagation handling; LOAD and REUSE dependency checks adapted to the resources actually used."
+    },
+    "unchanged_or_incomplete": [
+      "Core top-level module composition is retained.",
+      "RoPE, SiLU, ADD and MUL mostly retain functional computation plus latency formulas.",
+      "Independent Vector instructions do not overlap.",
+      "No general matrix tiling/partial-sum instruction interface, GEMM engine or complete double buffering yet.",
+      "Functional ArrayOp/VectorOp helpers are retained; their latency returns are not necessarily the schedule used by the new clocked units."
+    ]
+  },
+  "full_transformer_sample": {
+    "directory": "model/full_transformer_2l_4h_32d",
+    "source_directory": "new_code/examples/transformer",
+    "architecture": {
+      "layers": 2,
+      "heads": 4,
+      "head_dimension": 8,
+      "model_width": 32,
+      "swiglu_hidden_width": 64,
+      "vocabulary_size": 32,
+      "prompt_token_ids": [3, 7, 2, 11],
+      "seed": 42,
+      "precision": "float32",
+      "operations": 389,
+      "resident_instructions": 2040,
+      "checked_tensors": 148
+    },
+    "flow": ["Embedding", "RMSNorm", "Fused QKV projection", "Split heads", "Adjacent-pair RoPE", "Causal QK/Softmax/SV", "Head concatenation", "Output projection and residual", "RMSNorm and SwiGLU FFN and residual", "Final RMSNorm", "LM head logits", "Last-position Softmax", "Host greedy selection"],
+    "scope": "Complete tiny decoder-only causal prefill forward pass. Random untrained weights; no tokenizer, training, iterative generation or incremental KV-cache API.",
+    "comparison_modes": {
+      "baseline": "Legacy weight fetching on the CURRENT Core.",
+      "resident": "Resident weight reuse on the CURRENT Core.",
+      "warning": "Baseline versus resident is not old Core versus new Core. Both use the new finite MAC, RMS and Softmax pipelines."
+    },
+    "cpu_timing": "Independent unoptimized single-thread C++ graph executor, resident tensors and preallocated outputs, no ArrayOp/VectorOp. Three warmups, seven batches of twenty passes, median batch-average time; excludes file I/O. Not optimized framework/BLAS inference.",
+    "accelerator_timing": "SystemC modeled elapsed time at assumed 1 GHz, including modeled transfers, computation and completion drain. Simulator host execution time is separate. Not measured silicon speedup.",
+    "latest_verified_results": {
+      "baseline_cpu_graph_us": 43.95405,
+      "baseline_modeled_us": 30.635,
+      "baseline_weight_read_requests": 108,
+      "baseline_weight_read_bytes": 349184,
+      "resident_cpu_graph_us": 42.5506,
+      "resident_modeled_us": 29.798,
+      "resident_weight_read_requests": 75,
+      "resident_weight_read_bytes": 91136,
+      "resident_reused_computations": 44,
+      "array_compute_cycles": 11660,
+      "mac_operations": 87296,
+      "rms_calls": 20,
+      "rms_cycles": 520,
+      "softmax_calls": 33,
+      "softmax_cycles": 805,
+      "softmax_exponent_elements": 112,
+      "max_abs_error": 0.000002384185791015625,
+      "predicted_token": 26,
+      "baseline_resident_logits_bit_identical": true,
+      "pass": true
+    },
+    "historical_resident_modeled_us": {
+      "before_streaming_rms": 57.822,
+      "streaming_rms_before_streaming_softmax": 39.322,
+      "streaming_rms_and_softmax": 29.798,
+      "latest_softmax_change_latency_reduction_percent_approx": 24.2,
+      "warning": "Historical schedule comparisons are not physical hardware performance measurements. CPU times fluctuate independently."
+    }
+  },
+  "history": {
+    "path": "history.txt",
+    "format": "Append-only TSV with compact architecture comment before each new full-sample run.",
+    "columns": ["timestamp_taipei", "mode", "mac_lanes", "cpu_graph_us", "modeled_us", "compute_cycles", "weight_reads", "weight_bytes", "reused", "max_abs_error", "status"],
+    "metadata": "RMS engine, lanes, calls, cycles and inverse latency; Softmax engine, exponent lanes/latency, calls and cycles.",
+    "policy": "Preserve old records and columns. Baseline and resident each append a row. Generation and summarize-only do not append. Runtime errors after model directory initialization append ERROR with unavailable metrics marked NA."
+  },
+  "minimal_verification_completed": {
+    "build_targets": ["test_vec", "run_full_transformer"],
+    "vector_tests": "97 passed, 0 failed; includes tail, masks, extreme range, probability sum and exact cycle/element counters.",
+    "full_model": "Both modes passed independent float32 reference checks for 148 tensors, matching greedy token, counter checks and bit-identical baseline/resident logits.",
+    "other_checks": "CPU causal perturbation check and standard RMSNorm edge checks.",
+    "not_done": "No RTL synthesis, timing closure, area/power verification, optimized CPU library comparison or full repository regression suite."
+  },
+  "commands_from_powershell": {
+    "minimal_build": "wsl -e cmake --build /mnt/c/Users/BOYU/Desktop/LLM-Accelerator-main/new_code/build --target test_vec run_full_transformer -j 2",
+    "vector_test": "wsl -e /mnt/c/Users/BOYU/Desktop/LLM-Accelerator-main/new_code/build/bin/test_vec",
+    "generate_and_compare": "wsl -e python3 /mnt/c/Users/BOYU/Desktop/LLM-Accelerator-main/new_code/examples/transformer/compare_full.py",
+    "summarize_existing_results_only": "wsl -e python3 /mnt/c/Users/BOYU/Desktop/LLM-Accelerator-main/new_code/examples/transformer/compare_full.py --summarize-only",
+    "resident_run_only": "wsl -e /mnt/c/Users/BOYU/Desktop/LLM-Accelerator-main/new_code/build/bin/run_full_transformer resident"
+  },
+  "key_files": [
+    "README.md",
+    "new_code/Core/ArrayUnit/README.md",
+    "new_code/Core/VectorUnit/README.md",
+    "new_code/examples/transformer/generate_full.py",
+    "new_code/examples/transformer/run_full.cpp",
+    "new_code/examples/transformer/compare_full.py",
+    "model/full_transformer_2l_4h_32d/README.md",
+    "model/full_transformer_2l_4h_32d/comparison.json",
+    "model/full_transformer_2l_4h_32d/comparison.md",
+    "history.txt"
+  ],
+  "proposed_next_steps_not_implemented_or_authorized": [
+    {
+      "priority": 1,
+      "direction": "Matrix tiling and partial-sum accumulation",
+      "principle": "Break oversized matrices into bank-sized blocks and accumulate across input-dimension blocks.",
+      "benefit": "Improve generality for large FC, CNN and Transformer without simply increasing SRAM.",
+      "trade_off": "Additional partial-sum storage, instructions and control; poor tiling repeats memory transfers."
+    },
+    {
+      "priority": 2,
+      "direction": "GEMM / multi-token matrix engine",
+      "principle": "Process multiple input rows with shared weights rather than one vector at a time.",
+      "benefit": "Weight reuse and throughput for prefill, batching and convolution lowered to matrix operations.",
+      "trade_off": "More MACs, bandwidth and accumulator capacity; weak utilization for single-token workloads."
+    },
+    {
+      "priority": 3,
+      "direction": "Double buffering and DMA/compute overlap",
+      "principle": "Compute one tile while loading the next into a second buffer.",
+      "trade_off": "More SRAM and dependency control; shared memory bandwidth can limit overlap gains."
+    },
+    {
+      "direction": "Operator fusion",
+      "principle": "Forward intermediates directly between compatible operations, avoiding memory round trips.",
+      "trade_off": "More bypass/control logic and layout/liveness constraints."
+    },
+    {
+      "direction": "CNN line buffer and sliding-window generator",
+      "principle": "Reuse overlapping input windows while feeding the common matrix engine.",
+      "trade_off": "Padding, stride, channel and boundary logic; utilization depends on convolution type."
+    },
+    {
+      "direction": "Tiled Attention with online Softmax",
+      "principle": "Maintain row maxima, denominator and rescaled output accumulations without storing the full attention score matrix.",
+      "trade_off": "More complex numerical and scheduling verification; Transformer-oriented and best built after tiling."
+    },
+    {
+      "direction": "FP16/BF16 or INT8 with higher-precision accumulation",
+      "principle": "Reduce storage and transport bits and potentially increase compute density.",
+      "trade_off": "Conversion/quantization complexity and accuracy risk; assess representative trained models, not only random toy weights."
+    }
+  ],
+  "resume_guidance": "Start by reading this file and relevant current source. The latest user request only asks for a JSON handoff; no next architecture modification has been selected. Clarify the next desired direction before implementation. Explain modification points, principles and trade-offs, keep verification minimal, preserve existing work, and distinguish modeled accelerator timing from measured CPU timing."
+}

@@ -9,12 +9,15 @@
 #define SC_INCLUDE_DYNAMIC_PROCESSES
 #include <systemc.h>
 #include <cmath>
+#include <algorithm>
+#include <limits>
 #include <iostream>
 #include <memory>
 #include <vector>
 
 #include "Core/VectorUnit/VectorUnit.h"
 #include "Core/VectorUnit/vector_params.h"
+#include "Core/MainCtrl/Decoder/VectorDec/VectorDec.h"
 #include "utils/BaseInst.h"
 #include "utils/Data.h"
 #include "utils/buffer.h"
@@ -93,7 +96,7 @@ SC_MODULE(VecUnitTB) {
     DataPtr_t<float> run_one(const std::string& label,
                               VectorInst_t::VectorMode_t mode,
                               std::vector<float> input,
-                              std::vector<float> weight) {
+                              std::vector<float> weight, int dim = VEC_SIZE, bool standard_rms = false) {
         std::cout << "\n── " << label << " ──\n";
 
         in_buf.write(make_data(std::move(input)));
@@ -101,13 +104,30 @@ SC_MODULE(VecUnitTB) {
         wait(2, SC_NS);
 
         // VectorInst_t(mode, dim) — explicit constructor
-        auto inst = std::make_shared<VectorInst_t>(mode, VEC_SIZE);
+        auto inst = std::make_shared<VectorInst_t>(mode, dim, standard_rms);
+        const auto cycles_before = dut.rmsCycles(), squares_before = dut.rmsSquareElements();
+        const auto softmax_before = dut.softmaxCycles(), exp_before = dut.softmaxExpElements();
+        const auto fused_before = dut.siluMulCycles(), elements_before = dut.siluMulElements();
         chk(inst_buf.nb_write(inst), "Instruction written to inst_buf");
 
         chk(wait_busy(true),  label + ": vector_busy HIGH after inst");
+        const auto busy_start = sc_time_stamp();
         chk(wait_busy(false), label + ": vector_busy LOW after completion");
+        if (mode == VectorInst_t::RMS) {
+            chk(dut.rmsCycles() - cycles_before == rms_cycles(dim), label + ": RMS cycle count");
+            chk(dut.rmsSquareElements() - squares_before == static_cast<uint64_t>(dim), label + ": valid squared elements");
+        }
+        if (mode == VectorInst_t::SOFTMAX) {
+            chk(dut.softmaxCycles() - softmax_before == softmax_cycles(dim), label + ": Softmax cycle count");
+            chk(dut.softmaxExpElements() - exp_before == static_cast<uint64_t>(dim), label + ": valid exponent elements");
+        }
 
         auto result = out_buf.read();
+        if (mode == VectorInst_t::SILU_MUL) {
+            chk(sc_time_stamp() - busy_start == sc_time(silu_mul_cycles(dim), SC_NS), label + ": elapsed busy cycles");
+            chk(dut.siluMulCycles() - fused_before == silu_mul_cycles(dim), label + ": fused cycle count");
+            chk(dut.siluMulElements() - elements_before == static_cast<uint64_t>(dim), label + ": fused valid elements");
+        }
         chk(result != nullptr, label + ": output DataPtr not null");
         return result;
     }
@@ -227,6 +247,54 @@ SC_MODULE(VecUnitTB) {
             }
         }
 
+        for (int dim : {1, 8, 13, 32}) {
+            std::vector<float> input(dim), gamma(dim);
+            for (int i = 0; i < dim; ++i) { input[i] = dim == 1 ? 0.f : (i - 4) * 0.25f; gamma[i] = 0.5f + i * 0.125f; }
+            auto result = run_one("RMS_NORM dimension " + std::to_string(dim), VectorInst_t::RMS,
+                                  input, gamma, dim, true);
+            float sum = 0;
+            for (float value : input) sum += value * value;
+            bool correct = result != nullptr;
+            if (result)
+                for (int i = 0; i < dim; ++i)
+                    correct = correct && std::abs(result->value[i] - input[i] * gamma[i] / std::sqrt(sum / dim + 1e-5f)) < 1e-5f;
+            chk(correct, "RMS_NORM numerical result (zero, tail or full chunks)");
+        }
+        for (const std::vector<float>& input : {std::vector<float>{1000.f},
+                std::vector<float>{-2.f, -1.f, -std::numeric_limits<float>::infinity()},
+                std::vector<float>{1000.f, 999.f, -1000.f, 2.f, -3.f, 4.f, 0.f, 1.f, -2.f},
+                std::vector<float>(32, -10.f)}) {
+            auto result = run_one("Softmax tail/mask/range", VectorInst_t::SOFTMAX, input, {}, input.size());
+            const float maximum = *std::max_element(input.begin(), input.end());
+            float sum = 0, probability_sum = 0;
+            for (float value : input) sum += std::exp(value - maximum);
+            bool correct = result != nullptr;
+            if (result)
+                for (size_t i = 0; i < input.size(); ++i) {
+                    const float value = result->value[i];
+                    correct = correct && std::isfinite(value) && value >= 0 && std::abs(value - std::exp(input[i] - maximum) / sum) < 1e-5f;
+                    probability_sum += value;
+                }
+            chk(correct && std::abs(probability_sum - 1) < 1e-5f, "Softmax values and probability sum");
+        }
+        VectorDec decoder;
+        auto decoded = std::dynamic_pointer_cast<VectorInst_t>(decoder.decode("VECTOR SILU_MUL 13"));
+        chk(decoded && decoded->mode == VectorInst_t::SILU_MUL && decoded->dim == 13, "SILU_MUL text decoding");
+        for (int dim : {1, 13, 64, VEC_SIZE}) {
+            std::vector<float> input(dim), up(dim);
+            const float pattern[] = {-1000.f, -10.f, 0.f, 10.f, 1000.f};
+            for (int i = 0; i < dim; ++i) { input[i] = pattern[i % 5]; up[i] = (i % 7 - 3) * 0.25f; }
+            const auto old_output = out_buf.read()->value;
+            auto result = run_one("SILU_MUL dimension " + std::to_string(dim), VectorInst_t::SILU_MUL, input, up, dim);
+            bool correct = result != nullptr;
+            for (int i = 0; result && i < dim; ++i) {
+                const double x = input[i], sigmoid = 1.0 / (1.0 + std::exp(-x));
+                correct = correct && std::abs(result->value[i] - x * sigmoid * up[i]) < 1e-4;
+            }
+            chk(correct, "SILU_MUL values (sign, zero, extreme and tail)");
+            chk(std::equal(old_output.begin() + dim, old_output.end(), result->value.begin() + dim), "SILU_MUL preserves unused output tail");
+        }
+        chk(dut.siluMulCalls() == 4, "SILU_MUL call count");
         std::cout << "\n=== VectorUnit test summary: "
                   << g_pass << " passed, " << g_fail << " failed ===\n";
         sc_stop();

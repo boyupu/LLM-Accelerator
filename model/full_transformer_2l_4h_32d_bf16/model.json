@@ -1,0 +1,28 @@
+{
+  "layers": 2,
+  "heads": 4,
+  "width": 32,
+  "hidden": 64,
+  "vocab": 32,
+  "tokens": [
+    3,
+    7,
+    2,
+    11
+  ],
+  "seed": 42,
+  "dtype": "float32",
+  "rms_epsilon": 1e-05,
+  "rope": "adjacent pairs",
+  "resident_bank_elements": 4096,
+  "resident_bank_bytes": 16384,
+  "mixed_bf16": true,
+  "bf16_projections": "QKV, attention output, FFN gate/up/down",
+  "trained": false,
+  "instructions": 2040,
+  "graph_operations": 389,
+  "checked_tensors": 148,
+  "fused_instructions": 2000,
+  "silu_mul_fusions": 8,
+  "fused_checked_tensors": 146
+}

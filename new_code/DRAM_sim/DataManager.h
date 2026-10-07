@@ -19,6 +19,7 @@ class DataManager {
         // file access API (thread-safe)
         void write_data(const LLM_SIM_DRAM::DRAMAddrPtr_t& addr_ptr, const std::vector<T>& data);
         std::vector<T> read_data(const LLM_SIM_DRAM::DRAMAddrPtr_t& addr_ptr);
+        std::vector<uint16_t> read_bf16(const LLM_SIM_DRAM::DRAMAddrPtr_t& addr_ptr);
 
     private:
         // per-file mutex: serialises concurrent access to the same file while

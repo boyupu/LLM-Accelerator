@@ -157,7 +157,10 @@ int sc_main(int argc, char* argv[]) {
         core.clk(clk);
         const auto host_start = std::chrono::steady_clock::now();
         int quiet_cycles = 0;
-        const size_t max_cycles = 10000 + 2 * macs / LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH;
+        size_t compute_budget = 0;
+        for (const auto& layer : cpu.layers)
+            compute_budget += LLM_SIM_ARRAY::compute_cycles(layer.rows, layer.cols);
+        const size_t max_cycles = 10000 + 2 * (compute_budget + macs / LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH);
         for (size_t cycle = 0; cycle < max_cycles && quiet_cycles < 5; ++cycle) {
             sc_start(1, SC_NS);
             quiet_cycles = idle(core) ? quiet_cycles + 1 : 0;
@@ -195,7 +198,7 @@ int sc_main(int argc, char* argv[]) {
                << "Simulator host wall time (one run, includes instruction/tensor file I/O): "
                << simulator_host_ns / 1e6 << " ms\n"
                << "CPU and simulator outputs: " << (pass ? "PASS" : "FAIL") << " (absolute tolerance 1e-5)\n"
-               << "No hardware speedup is established: Array/DRAM use placeholder latencies.\n"
+               << "No hardware speedup is established: finite-lane Array/DRAM models are uncalibrated.\n"
                << "CPU excludes file I/O; modeled accelerator includes DMA/DRAM transfers.\n"
                << "CPU baseline is not an optimized BLAS/PyTorch benchmark.\n";
         std::cout << '\n' << report.str();

@@ -4,6 +4,8 @@
 
 template <typename T>
 LLM_SIM_DATA::Data_t<T> ArrayOp<T>::execute(const LLM_SIM_INST::ArrayInstPtr_t& inst_ptr, const LLM_SIM_DATA::Data_t<T> &in, const LLM_SIM_DATA::Data_t<T> &weight) const{
+    if (inst_ptr->bf16)
+        throw std::invalid_argument("ArrayOp is a legacy FP32 helper; execute BF16 through ArrayUnit");
     switch (inst_ptr->mode) {
         case LLM_SIM_INST::ArrayInst_t::IS:
             return IS(inst_ptr->row, inst_ptr->col, in, weight);

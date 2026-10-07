@@ -1,0 +1,17 @@
+Complete tiny decoder: 2 layers, 4 heads, width 32, SwiGLU hidden 64, vocabulary 32
+Input token IDs: [3,7,2,11]; causal prefill; random weights, not trained
+Checked tensors: 148; CPU max error=0; simulator max error=2.38419e-06
+Next greedy token ID: 26 (CPU agrees)
+CPU C++ graph execution: 43.954 us
+Accelerator modeled time: 30.635 us
+Simulator host time: 3491.771 ms
+Weight reads=108, bytes=349184, resident computations=0
+Standard RMSNorm and causal future-token perturbation checks PASS
+FULL TRANSFORMER PASS
+CPU uses an unoptimized graph executor, resident tensors; excludes file I/O.
+Model includes embedding, RoPE, multi-head causal attention, both residuals, SwiGLU, final norm, LM head.
+Greedy token selection is host postprocessing; no tokenizer, training or generation loop.
+Array MAC lanes=8, compute cycles=11660, MAC operations=87296
+RMS pipeline lanes=8, calls=20, cycles=520
+Softmax pipeline exp lanes=4, calls=33, cycles=805
+Modeled time assumes 1 GHz; finite-lane compute and memory models are not hardware calibrated.
