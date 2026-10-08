@@ -1,0 +1,99 @@
+
+========================================
+Generic 4-Core MLP Simulator
+Model: 512 -> 512 -> 128 -> 20
+Layers: 3
+========================================
+
+----------------------------------------
+Layer 1: 512 -> 512
+  Core 0: output[0:128]
+  Core 1: output[128:256]
+  Core 2: output[256:384]
+  Core 3: output[384:512]
+Executing vector operation with mode = 5 and dim = 128
+Executing vector operation with mode = 5 and dim = 128
+Executing vector operation with mode = 5 and dim = 128
+Executing vector operation with mode = 5 and dim = 128
+Executing vector operation with mode = 4 and dim = 128
+Executing vector operation with mode = 4 and dim = 128
+Executing vector operation with mode = 4 and dim = 128
+Executing vector operation with mode = 4 and dim = 128
+Layer 1 complete: 1255 ns
+Merged output -> merged_layer1.bin
+
+----------------------------------------
+Layer 2: 512 -> 128
+  Core 0: output[0:32]
+  Core 1: output[32:64]
+  Core 2: output[64:96]
+  Core 3: output[96:128]
+Executing vector operation with mode = 5 and dim = 32
+Executing vector operation with mode = 5 and dim = 32
+Executing vector operation with mode = 5 and dim = 32
+Executing vector operation with mode = 5 and dim = 32
+Executing vector operation with mode = 4 and dim = 32
+Executing vector operation with mode = 4 and dim = 32
+Executing vector operation with mode = 4 and dim = 32
+Executing vector operation with mode = 4 and dim = 32
+Layer 2 complete: 448 ns
+Merged output -> merged_layer2.bin
+
+----------------------------------------
+Layer 3: 128 -> 20
+  Core 0: output[0:5]
+  Core 1: output[5:10]
+  Core 2: output[10:15]
+  Core 3: output[15:20]
+Executing vector operation with mode = 5 and dim = 5
+Executing vector operation with mode = 5 and dim = 5
+Executing vector operation with mode = 5 and dim = 5
+Executing vector operation with mode = 5 and dim = 5
+Layer 3 complete: 106 ns
+
+========================================
+Final Output Comparison
+========================================
+output[0]: 4-core=0.1260869 CPU=0.1260869 reference=0.1260869 error=0.0000000
+output[1]: 4-core=0.1591349 CPU=0.1591349 reference=0.1591349 error=0.0000000
+output[2]: 4-core=-0.1295373 CPU=-0.1295373 reference=-0.1295373 error=0.0000000
+output[3]: 4-core=-0.2862370 CPU=-0.2862370 reference=-0.2862370 error=0.0000000
+output[4]: 4-core=0.2171974 CPU=0.2171974 reference=0.2171975 error=0.0000001
+output[5]: 4-core=0.0020504 CPU=0.0020504 reference=0.0020504 error=0.0000000
+output[6]: 4-core=-0.2812409 CPU=-0.2812409 reference=-0.2812410 error=0.0000001
+output[7]: 4-core=-0.0185461 CPU=-0.0185461 reference=-0.0185461 error=0.0000000
+output[8]: 4-core=-0.0054152 CPU=-0.0054152 reference=-0.0054152 error=0.0000001
+output[9]: 4-core=0.2424671 CPU=0.2424671 reference=0.2424672 error=0.0000001
+output[10]: 4-core=-0.1458474 CPU=-0.1458474 reference=-0.1458474 error=0.0000001
+output[11]: 4-core=0.4064417 CPU=0.4064417 reference=0.4064417 error=0.0000000
+output[12]: 4-core=0.3338283 CPU=0.3338283 reference=0.3338284 error=0.0000001
+output[13]: 4-core=0.1116601 CPU=0.1116601 reference=0.1116602 error=0.0000000
+output[14]: 4-core=-0.1115831 CPU=-0.1115831 reference=-0.1115831 error=0.0000000
+output[15]: 4-core=0.1797151 CPU=0.1797151 reference=0.1797152 error=0.0000001
+output[16]: 4-core=0.0491255 CPU=0.0491255 reference=0.0491254 error=0.0000000
+output[17]: 4-core=0.0198858 CPU=0.0198858 reference=0.0198858 error=0.0000000
+output[18]: 4-core=-0.1923171 CPU=-0.1923171 reference=-0.1923170 error=0.0000000
+output[19]: 4-core=0.2014464 CPU=0.2014464 reference=0.2014463 error=0.0000000
+
+========================================
+4-Core MLP PASS
+========================================
+
+Model: 512 -> 512 -> 128 -> 20
+Layers: 3
+Physical cores: 4
+Parameters: 330900; dense MACs per inference: 330240
+CPU baseline: single-thread C++ float32, resident weights, batch size 1
+CPU median batch-average inference time: 27391.67 ns
+Layer 1 modeled time: 1255.00 ns
+Layer 2 modeled time: 448.00 ns
+Layer 3 modeled time: 106.00 ns
+4-core modeled time: 1809.00 ns
+Simulator host wall time: 15.34 ms
+CPU and simulator outputs: PASS (absolute tolerance 1e-5)
+Intermediate layer merge is currently performed by the host runner and has zero modeled NoC latency.
+No hardware speedup is established: Array/DRAM use placeholder latencies.
+
+        SystemC 3.0.2-Accellera --- Oct 31 2025 16:51:39
+        Copyright (c) 1996-2025 by all Contributors,
+        ALL RIGHTS RESERVED

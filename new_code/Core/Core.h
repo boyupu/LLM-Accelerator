@@ -45,6 +45,23 @@ public:
 
     Core(sc_module_name name, const std::string& inst_file, int router_id = 0);
     ~Core();
+    // ── Multi-phase instruction control ────────────────────────────────────
+
+    // Load a new instruction file into this physical core.
+    void loadInstructions(const std::string& path) {
+        main_ctrl->loadInstructions(path);
+    }
+
+    // Start the currently selected instruction phase.
+    void startExecution() {
+        main_ctrl->startExecution();
+    }
+
+    // True when MainCtrl has dispatched all instructions in this phase.
+    // NOTE: this does NOT mean Array / Vector / DMA / DRAM are all idle yet.
+    bool dispatchComplete() const {
+        return main_ctrl->dispatchComplete();
+    }
 
     // ── Clock ──────────────────────────────────────────────────────────────
     sc_in_clk clk;

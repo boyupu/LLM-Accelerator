@@ -1,0 +1,71 @@
+
+========================================
+Generic 4-Core MLP Simulator
+Model: 128 -> 64 -> 10
+Layers: 2
+========================================
+
+----------------------------------------
+Layer 1: 128 -> 64
+  Core 0: output[0:16]
+  Core 1: output[16:32]
+  Core 2: output[32:48]
+  Core 3: output[48:64]
+Executing vector operation with mode = 5 and dim = 16
+Executing vector operation with mode = 5 and dim = 16
+Executing vector operation with mode = 5 and dim = 16
+Executing vector operation with mode = 5 and dim = 16
+Executing vector operation with mode = 4 and dim = 16
+Executing vector operation with mode = 4 and dim = 16
+Executing vector operation with mode = 4 and dim = 16
+Executing vector operation with mode = 4 and dim = 16
+Layer 1 complete: 163 ns
+Merged output -> merged_layer1.bin
+
+----------------------------------------
+Layer 2: 64 -> 10
+  Core 0: output[0:3]
+  Core 1: output[3:6]
+  Core 2: output[6:8]
+  Core 3: output[8:10]
+Executing vector operation with mode = 5 and dim = 2
+Executing vector operation with mode = 5 and dim = 2
+Executing vector operation with mode = 5 and dim = 3
+Executing vector operation with mode = 5 and dim = 3
+Layer 2 complete: 90 ns
+
+========================================
+Final Output Comparison
+========================================
+output[0]: 4-core=0.4005232 CPU=0.4005232 reference=0.4005232 error=0.0000000
+output[1]: 4-core=0.3863908 CPU=0.3863908 reference=0.3863907 error=0.0000001
+output[2]: 4-core=-0.3756799 CPU=-0.3756799 reference=-0.3756799 error=0.0000000
+output[3]: 4-core=0.3122023 CPU=0.3122023 reference=0.3122024 error=0.0000000
+output[4]: 4-core=0.7368162 CPU=0.7368162 reference=0.7368163 error=0.0000001
+output[5]: 4-core=-0.1735360 CPU=-0.1735360 reference=-0.1735360 error=0.0000000
+output[6]: 4-core=-0.1276481 CPU=-0.1276481 reference=-0.1276482 error=0.0000001
+output[7]: 4-core=-0.0270978 CPU=-0.0270978 reference=-0.0270979 error=0.0000001
+output[8]: 4-core=0.0294860 CPU=0.0294860 reference=0.0294859 error=0.0000000
+output[9]: 4-core=-0.4038140 CPU=-0.4038140 reference=-0.4038139 error=0.0000001
+
+========================================
+4-Core MLP PASS
+========================================
+
+Model: 128 -> 64 -> 10
+Layers: 2
+Physical cores: 4
+Parameters: 8906; dense MACs per inference: 8832
+CPU baseline: single-thread C++ float32, resident weights, batch size 1
+CPU median batch-average inference time: 1721.88 ns
+Layer 1 modeled time: 163.00 ns
+Layer 2 modeled time: 90.00 ns
+4-core modeled time: 253.00 ns
+Simulator host wall time: 4.66 ms
+CPU and simulator outputs: PASS (absolute tolerance 1e-5)
+Intermediate layer merge is currently performed by the host runner and has zero modeled NoC latency.
+No hardware speedup is established: Array/DRAM use placeholder latencies.
+
+        SystemC 3.0.2-Accellera --- Oct 31 2025 16:51:39
+        Copyright (c) 1996-2025 by all Contributors,
+        ALL RIGHTS RESERVED

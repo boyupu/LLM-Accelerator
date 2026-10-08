@@ -291,87 +291,284 @@ void MainCtrl::updateLocalBusy(const BaseInstPtr_t& inst, PortPair_t& pair) cons
 // Strict in-order policy: the first instruction that cannot be dispatched
 // (hazard or no free port) stalls the entire cycle — no out-of-order issue.
 // ─────────────────────────────────────────────────────────────────────────────
-void MainCtrl::run() {
-    // ── Phase 1: load instructions from file ────────────────────────────────
-    {
-        std::ifstream ifs(inst_file_path_);
-        if (!ifs.is_open()) {
-            SC_REPORT_ERROR("MainCtrl", ("Cannot open instruction file: " + inst_file_path_).c_str());
-            return;
+void MainCtrl::run()
+{
+    while (true) {
+
+        // ====================================================
+        // Wait for a new execution phase
+        // ====================================================
+        //
+        // First execution:
+        // execution_requested_ starts as true, so Layer 1
+        // executes automatically.
+        //
+        // Later executions:
+        // execution_requested_ is false, so wait until
+        // startExecution() wakes this thread.
+        // ====================================================
+
+        if (!execution_requested_) {
+            wait(start_event_);
         }
-        std::string line;
-        while (std::getline(ifs, line)) {
-            // Skip blank lines and comment lines starting with '#'
-            if (line.empty() || line[0] == '#') continue;
-            BaseInstPtr_t inst = decoder_->decode(line);
-            if (inst) {
-                inst_queue_.push_back(std::move(inst));
-            } else {
-                SC_REPORT_WARNING("MainCtrl", ("Cannot decode line: " + line).c_str());
-            }
-        }
-    }
 
-    // ── Phase 2: dispatch loop ───────────────────────────────────────────────
-    size_t inst_idx = 0;
+        // Consume the current execution request.
+        execution_requested_ = false;
 
-    while (inst_idx < inst_queue_.size()) {
-        wait(); // posedge clock
+        // This phase is now being dispatched.
+        dispatch_complete_ = false;
 
-        // Let unit consumption and Core's busy-state converters settle first.
-        for (int delta = 0; delta < 3; ++delta) wait(SC_ZERO_TIME);
 
-        // Refresh all local_busy predictions from the actual port signals.
-        // Ports whose inst_out is still full are left unchanged (PortBundle
-        // guarantees this so the predicted DMABusy_t::buf_busy_map survives).
-        port_bundle_->syncLocalBusy();
+        // ====================================================
+        // Clear previous instructions
+        // ====================================================
 
-        // Track which (type, local_idx) pairs have already been used this
-        // cycle so we never send two instructions to the same unit in one tick.
-        std::set<std::pair<InstType_t, size_t>> assigned_this_cycle;
+        inst_queue_.clear();
 
-        bool stalled = false;
 
-        while (!stalled && inst_idx < inst_queue_.size()) {
-            const BaseInstPtr_t& inst = inst_queue_[inst_idx];
-            const InstType_t     type = inst->getType();
+        // ====================================================
+        // Phase 1: Load instructions
+        // ====================================================
 
-            if (!port_bundle_->hasType(type)) {
-                // No port registered for this instruction type — skip silently.
-                ++inst_idx;
+        {
+            std::ifstream ifs(inst_file_path_);
+
+            if (!ifs.is_open()) {
+
+                SC_REPORT_ERROR(
+                    "MainCtrl",
+                    (
+                        "Cannot open instruction file: "
+                        + inst_file_path_
+                    ).c_str()
+                );
+
+                dispatch_complete_ = true;
+
                 continue;
             }
 
-            size_t  num_ports  = port_bundle_->count(type);
-            bool    dispatched = false;
 
-            for (size_t j = 0; j < num_ports; ++j) {
-                // Already used this unit this cycle?
-                if (assigned_this_cycle.count({type, j})) continue;
+            std::string line;
 
-                PortPair_t& pair = (*port_bundle_)(type, j);
 
-                // Physical buffer full — try next port unit.
-                if (pair.inst_out->full()) continue;
+            while (std::getline(ifs, line)) {
 
-                // Data hazard? — try next port unit.
-                if (checkHazard(inst, pair.local_busy)) continue;
+                // Skip blank lines
+                if (line.empty()) {
+                    continue;
+                }
 
-                // ── Dispatch ────────────────────────────────────────────────
-                pair.inst_out->nb_write(inst);
-                updateLocalBusy(inst, pair);
-                assigned_this_cycle.insert({type, j});
-                ++inst_idx;
-                dispatched = true;
-                break; // one inst per unit per cycle
-            }
+                // Skip comments
+                if (line[0] == '#') {
+                    continue;
+                }
 
-            if (!dispatched) {
-                // All eligible units for this instruction type are either full
-                // or would create a hazard — stall the remaining cycle.
-                stalled = true;
+
+                BaseInstPtr_t inst =
+                    decoder_->decode(line);
+
+
+                if (inst) {
+
+                    inst_queue_.push_back(
+                        std::move(inst)
+                    );
+
+                }
+                else {
+
+                    SC_REPORT_WARNING(
+                        "MainCtrl",
+                        (
+                            "Cannot decode line: "
+                            + line
+                        ).c_str()
+                    );
+                }
             }
         }
+
+
+        // ====================================================
+        // Phase 2: Dispatch
+        // ====================================================
+
+        size_t inst_idx = 0;
+
+
+        while (inst_idx < inst_queue_.size()) {
+
+            // Wait for positive clock edge
+            wait();
+
+
+            // Let SystemC signals settle
+            for (int delta = 0; delta < 3; ++delta) {
+                wait(SC_ZERO_TIME);
+            }
+
+
+            // Update busy state
+            port_bundle_->syncLocalBusy();
+
+
+            // Prevent sending multiple instructions
+            // to the same unit in one cycle
+            std::set<
+                std::pair<InstType_t, size_t>
+            > assigned_this_cycle;
+
+
+            bool stalled = false;
+
+
+            while (
+                !stalled &&
+                inst_idx < inst_queue_.size()
+            ) {
+
+                const BaseInstPtr_t& inst =
+                    inst_queue_[inst_idx];
+
+                const InstType_t type =
+                    inst->getType();
+
+
+                // No hardware unit for this type
+                if (!port_bundle_->hasType(type)) {
+
+                    ++inst_idx;
+
+                    continue;
+                }
+
+
+                size_t num_ports =
+                    port_bundle_->count(type);
+
+                bool dispatched = false;
+
+
+                for (
+                    size_t j = 0;
+                    j < num_ports;
+                    ++j
+                ) {
+
+                    // Already used this unit this cycle
+                    if (
+                        assigned_this_cycle.count(
+                            {type, j}
+                        )
+                    ) {
+                        continue;
+                    }
+
+
+                    PortPair_t& pair =
+                        (*port_bundle_)(type, j);
+
+
+                    // Instruction output buffer full
+                    if (pair.inst_out->full()) {
+                        continue;
+                    }
+
+
+                    // Hazard detected
+                    if (
+                        checkHazard(
+                            inst,
+                            pair.local_busy
+                        )
+                    ) {
+                        continue;
+                    }
+
+
+                    // ========================================
+                    // Dispatch instruction
+                    // ========================================
+
+                    pair.inst_out->nb_write(inst);
+
+
+                    updateLocalBusy(
+                        inst,
+                        pair
+                    );
+
+
+                    assigned_this_cycle.insert(
+                        {type, j}
+                    );
+
+
+                    ++inst_idx;
+
+                    dispatched = true;
+
+                    break;
+                }
+
+
+                // Could not dispatch current instruction
+                if (!dispatched) {
+                    stalled = true;
+                }
+            }
+        }
+
+
+        // ====================================================
+        // All instructions have been DISPATCHED
+        // ====================================================
+
+        dispatch_complete_ = true;
     }
-    dispatch_complete_ = true;
+}
+
+void MainCtrl::loadInstructions(const std::string& path)
+{
+    // 只能在上一個 phase 完成後換 instruction
+    if (!dispatch_complete_) {
+        SC_REPORT_ERROR(
+            "MainCtrl",
+            "Cannot load new instructions while current execution is active."
+        );
+        return;
+    }
+
+    inst_file_path_ = path;
+
+    // 清除上一個 phase 的 instructions
+    inst_queue_.clear();
+}
+
+void MainCtrl::startExecution()
+{
+    // Previous phase must already have finished dispatching.
+    //
+    // Also reject duplicate start requests.
+    if (!dispatch_complete_ || execution_requested_) {
+
+        SC_REPORT_ERROR(
+            "MainCtrl",
+            "MainCtrl is already executing or execution is already requested."
+        );
+
+        return;
+    }
+
+
+    // Tell the persistent run() thread that another phase
+    // should execute.
+    execution_requested_ = true;
+
+    // New phase has not finished dispatching yet.
+    dispatch_complete_ = false;
+
+    // Wake run().
+    start_event_.notify(SC_ZERO_TIME);
 }
