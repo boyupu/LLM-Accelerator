@@ -122,3 +122,17 @@ target_compile_definitions(run_mlp_4core PRIVATE
 set_target_properties(run_mlp_4core PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
+
+# Four cores connected to the existing NoC simulator.
+add_executable(run_mlp_4core_noc examples/mlp_4core_noc/run_mlp_4core_noc.cpp)
+target_link_libraries(run_mlp_4core_noc PRIVATE
+    core_lib
+    noc_sim_lib
+    Threads::Threads
+)
+target_compile_definitions(run_mlp_4core_noc PRIVATE
+    MLP_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples/mlp_4core_noc"
+)
+set_target_properties(run_mlp_4core_noc PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+)

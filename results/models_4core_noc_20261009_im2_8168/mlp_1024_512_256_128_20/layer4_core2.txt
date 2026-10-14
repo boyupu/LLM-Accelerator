@@ -1,0 +1,10 @@
+# Layer 4 - Core 2
+# Input: 128
+# Output: 5
+
+# Array IN is ready from the previous Broadcast phase
+ARRAY IS 128 5 weight4_core2.bin 0 2560
+DMA ARRAY OUT 0 VECTOR IN 0 5 0
+DRAM 1 bias4_core2.bin 0 20
+DMA DRAM READ 0 VECTOR WEIGHT 0 5 0
+VECTOR ADD 5

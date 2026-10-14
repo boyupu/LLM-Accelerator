@@ -1,0 +1,3 @@
+# Export the gathered vector through Core 0 DMA/DRAM
+DMA DMA K_BUFFER 0 DRAM WRITE 0 8 0
+DRAM 0 merged_layer1.bin 0 32

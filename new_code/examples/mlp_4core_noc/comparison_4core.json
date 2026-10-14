@@ -1,0 +1,14 @@
+{
+  "dimensions": "4 -> 8 -> 2",
+  "layers": 2,
+  "physical_cores": 4,
+  "parameters": 58,
+  "macs": 48,
+  "cpu_ns": 130.39917,
+  "modeled_ns": 407,
+  "simulator_host_ms": 4.5303750000000003,
+  "simulator_max_abs_error": 1.1920928955078125e-07,
+  "cpu_max_abs_error": 1.1920928955078125e-07,
+  "merge_mode": "noc_gather_unicast_broadcast",
+  "pass": true
+}

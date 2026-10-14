@@ -1,0 +1,72 @@
+
+        SystemC 3.0.2-Accellera --- Oct 31 2025 16:51:39
+        Copyright (c) 1996-2025 by all Contributors,
+        ALL RIGHTS RESERVED
+
+========================================
+4-Core MLP Simulator (NoC Gather + Broadcast)
+Model: 16 -> 32 -> 8
+Layers: 2
+========================================
+NoC connected: Core 0..3 -> mesh nodes 0..3; 64 nodes, shared 1 ns clock.
+Sequential NoC Gather and unicast Broadcast enabled.
+
+----------------------------------------
+Layer 1: 16 -> 32
+  Core 0: output[0:8]
+  Core 1: output[8:16]
+  Core 2: output[16:24]
+  Core 3: output[24:32]
+Executing vector operation with mode = 5 and dim = 8
+Executing vector operation with mode = 5 and dim = 8
+Executing vector operation with mode = 5 and dim = 8
+Executing vector operation with mode = 5 and dim = 8
+Executing vector operation with mode = 4 and dim = 8
+Executing vector operation with mode = 4 and dim = 8
+Executing vector operation with mode = 4 and dim = 8
+Executing vector operation with mode = 4 and dim = 8
+Layer 1 complete: 504 ns; Gather: 156 ns; Broadcast: 249 ns; DRAM export: 0 ns
+
+----------------------------------------
+Layer 2: 32 -> 8
+  Core 0: output[0:2]
+  Core 1: output[2:4]
+  Core 2: output[4:6]
+  Core 3: output[6:8]
+Executing vector operation with mode = 5 and dim = 2
+Executing vector operation with mode = 5 and dim = 2
+Executing vector operation with mode = 5 and dim = 2
+Executing vector operation with mode = 5 and dim = 2
+Layer 2 complete: 209 ns; Gather: 138 ns; Broadcast: 0 ns; DRAM export: 21 ns
+
+========================================
+Final Output Comparison
+========================================
+output[0]: 4-core=-0.4576163 CPU=-0.4576163 reference=-0.4576163 error=0.0000000
+output[1]: 4-core=-0.2143528 CPU=-0.2143528 reference=-0.2143528 error=0.0000000
+output[2]: 4-core=0.0694535 CPU=0.0694535 reference=0.0694535 error=0.0000000
+output[3]: 4-core=0.0558389 CPU=0.0558389 reference=0.0558390 error=0.0000000
+output[4]: 4-core=-0.3119928 CPU=-0.3119928 reference=-0.3119928 error=0.0000001
+output[5]: 4-core=-0.2686528 CPU=-0.2686528 reference=-0.2686529 error=0.0000000
+output[6]: 4-core=-0.0287126 CPU=-0.0287126 reference=-0.0287126 error=0.0000000
+output[7]: 4-core=-0.0613722 CPU=-0.0613722 reference=-0.0613722 error=0.0000000
+
+========================================
+4-Core MLP PASS
+========================================
+
+Model: 16 -> 32 -> 8
+Layers: 2
+Physical cores: 4
+Parameters: 808; dense MACs per inference: 768
+CPU baseline: single-thread C++ float32, resident weights, batch size 1
+CPU median batch-average inference time: 528.72 ns
+Layer 1 modeled time: 504.00 ns (Gather 156.00 ns, Broadcast 249.00 ns, DRAM export 0.00 ns)
+Layer 2 modeled time: 209.00 ns (Gather 138.00 ns, Broadcast 0.00 ns, DRAM export 21.00 ns)
+4-core modeled time: 713.00 ns
+Simulator host wall time: 3.25 ms
+CPU and simulator outputs: PASS (absolute tolerance 1e-5)
+Merge: sequential NoC Gather into Core 0 DMA K_BUFFER.
+Next-layer handoff: sequential unicast Broadcast through NoC.
+Gather/Broadcast times include DMA, Router, NoC and completion polling; these are not isolated network latencies. Existing NoC service parameters are preserved and not physically calibrated.
+No hardware speedup is established: Array/DRAM use placeholder latencies.

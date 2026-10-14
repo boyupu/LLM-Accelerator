@@ -1,0 +1,90 @@
+{
+  "layer1": {
+    "root_core": 0,
+    "buffer": "DMA K_BUFFER 0",
+    "output_length": 32,
+    "phases": [
+      {
+        "source_core": 0,
+        "offset": 0,
+        "length": 8,
+        "instructions": {
+          "0": "layer1_gather_local_core0.txt"
+        }
+      },
+      {
+        "source_core": 1,
+        "offset": 8,
+        "length": 8,
+        "instructions": {
+          "0": "layer1_gather_from_core1_recv.txt",
+          "1": "layer1_gather_from_core1_send.txt"
+        }
+      },
+      {
+        "source_core": 2,
+        "offset": 16,
+        "length": 8,
+        "instructions": {
+          "0": "layer1_gather_from_core2_recv.txt",
+          "2": "layer1_gather_from_core2_send.txt"
+        }
+      },
+      {
+        "source_core": 3,
+        "offset": 24,
+        "length": 8,
+        "instructions": {
+          "0": "layer1_gather_from_core3_recv.txt",
+          "3": "layer1_gather_from_core3_send.txt"
+        }
+      }
+    ],
+    "export_instruction": null,
+    "output_file": null
+  },
+  "layer2": {
+    "root_core": 0,
+    "buffer": "DMA K_BUFFER 0",
+    "output_length": 8,
+    "phases": [
+      {
+        "source_core": 0,
+        "offset": 0,
+        "length": 2,
+        "instructions": {
+          "0": "layer2_gather_local_core0.txt"
+        }
+      },
+      {
+        "source_core": 1,
+        "offset": 2,
+        "length": 2,
+        "instructions": {
+          "0": "layer2_gather_from_core1_recv.txt",
+          "1": "layer2_gather_from_core1_send.txt"
+        }
+      },
+      {
+        "source_core": 2,
+        "offset": 4,
+        "length": 2,
+        "instructions": {
+          "0": "layer2_gather_from_core2_recv.txt",
+          "2": "layer2_gather_from_core2_send.txt"
+        }
+      },
+      {
+        "source_core": 3,
+        "offset": 6,
+        "length": 2,
+        "instructions": {
+          "0": "layer2_gather_from_core3_recv.txt",
+          "3": "layer2_gather_from_core3_send.txt"
+        }
+      }
+    ],
+    "export_instruction": "layer2_gather_export_core0.txt",
+    "output_file": "output_4core.bin"
+  }
+}

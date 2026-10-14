@@ -27,19 +27,19 @@ namespace LLM_SIM_NOC {
     
 
     struct Hop_t {
-        int curr_id; // passing router_id
+        int curr_id; // Sending router whose output port is reserved.
         LLM_SIM_NOC::DIR dir;
     };
     struct UnionHop_t {
-        int curr_id; // passing router_id
+        int curr_id; // Sending router whose output port is reserved.
         std::vector<std::pair<LLM_SIM_NOC::DIR, uint64_t>> dir_dist;
         // std::unordered_map<DIR, uint64_t> dir2dist;
     };
     
     // global states DS declaration
     struct OutEntry_t {
-        uint64_t ready_at;
-        uint64_t remaining;
+        uint64_t ready_at; // Absolute NoC cycle when reserved service starts.
+        uint64_t remaining; // Fixed service duration in cycles, not a countdown.
     };
 
     // queue related types

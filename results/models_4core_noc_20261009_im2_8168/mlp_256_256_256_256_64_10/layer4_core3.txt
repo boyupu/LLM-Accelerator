@@ -1,0 +1,12 @@
+# Layer 4 - Core 3
+# Input: 256
+# Output: 16
+
+# Array IN is ready from the previous Broadcast phase
+ARRAY IS 256 16 weight4_core3.bin 0 16384
+DMA ARRAY OUT 0 VECTOR IN 0 16 0
+DRAM 1 bias4_core3.bin 0 64
+DMA DRAM READ 0 VECTOR WEIGHT 0 16 0
+VECTOR ADD 16
+DMA VECTOR OUT 0 VECTOR IN 0 16 0
+VECTOR SILU 16

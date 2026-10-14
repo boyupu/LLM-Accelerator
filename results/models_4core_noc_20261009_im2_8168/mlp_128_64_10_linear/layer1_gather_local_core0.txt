@@ -1,0 +1,2 @@
+# Gather local output into Core 0 K_BUFFER[0:16]
+DMA VECTOR OUT 0 DMA K_BUFFER 0 16 0

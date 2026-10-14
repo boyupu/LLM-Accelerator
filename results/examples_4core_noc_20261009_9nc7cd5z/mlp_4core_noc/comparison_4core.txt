@@ -1,0 +1,15 @@
+Model: 4 -> 8 -> 2
+Layers: 2
+Physical cores: 4
+Parameters: 58; dense MACs per inference: 48
+CPU baseline: single-thread C++ float32, resident weights, batch size 1
+CPU median batch-average inference time: 131.56 ns
+Layer 1 modeled time: 287.00 ns (Gather 138.00 ns, Broadcast 53.00 ns, DRAM export 0.00 ns)
+Layer 2 modeled time: 120.00 ns (Gather 50.00 ns, Broadcast 0.00 ns, DRAM export 21.00 ns)
+4-core modeled time: 407.00 ns
+Simulator host wall time: 2.34 ms
+CPU and simulator outputs: PASS (absolute tolerance 1e-5)
+Merge: sequential NoC Gather into Core 0 DMA K_BUFFER.
+Next-layer handoff: sequential unicast Broadcast through NoC.
+Gather/Broadcast times include DMA, Router, NoC and completion polling; these are not isolated network latencies. Existing NoC service parameters are preserved and not physically calibrated.
+No hardware speedup is established: Array/DRAM use placeholder latencies.
