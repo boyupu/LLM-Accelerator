@@ -4,6 +4,17 @@
 
 目前 CPU 與完整 Transformer 加速器都讀取 `new_code/utils/simulation_clock.h` 的 `kClockPeriodPs`。現在是 **1000 ps/cycle = 1 GHz**。這是共同的模擬時脈，不代表 180 nm 晶片已通過此頻率的實體時序驗證。CPU 模型、快取與記憶體設定見 [`tools/gem5_cpu/README.md`](tools/gem5_cpu/README.md)。
 
+## 這個 CPU 從哪裡來
+
+| 層次 | 來源與本專案所做的事 |
+|---|---|
+| 模擬器 | 使用 [gem5 官方開源專案](https://github.com/gem5/gem5)的 [v25.1.0.0 正式版本](https://github.com/gem5/gem5/releases/tag/v25.1.0.0)，固定原始碼 commit `7a2b0e413d06c5ce7097104abef3b1d9eaabca91`。`tools/gem5_cpu/build_local.sh` 從官方倉庫下載、檢查 commit，然後編譯本機的 gem5 執行檔；本專案沒有自行設計一顆 CPU RTL。|
+| CPU 核心模型 | 選用 gem5 內建的 [`X86O3CPU`](https://github.com/gem5/gem5/blob/v25.1.0.0/src/arch/x86/X86CPU.py)。官方原始碼顯示它結合 x86 ISA 與 [`BaseO3CPU`](https://github.com/gem5/gem5/blob/v25.1.0.0/src/cpu/o3/BaseO3CPU.py) 的亂序執行模型。gem5 [O3CPU 文件](https://www.gem5.org/documentation/general_docs/cpu_models/O3CPU)說明其設計概念寬鬆參考 Alpha 21264；這**不是** Alpha 指令集，也**不是**某款 Intel／AMD 商用處理器的複製品。|
+| 實驗配置 | 本專案的 [`tools/gem5_cpu/run_cpu.py`](tools/gem5_cpu/run_cpu.py) 指定 1 core／1 thread、x86-64 SE 模式、共用 1 GHz 時脈、各 32 KiB 的 L1 指令／資料快取、沒有 L2，以及 512 MiB SimpleMemory（50 ns、25.6 GiB/s）。O3 預設的 fetch／decode／rename／issue／commit 寬度各 8、ROB 192 entries，來自上述 gem5 版本的 `BaseO3CPU.py`，並非本專案量測某顆實體 CPU 得到的參數。|
+| 被執行的模型 | [`tools/gem5_cpu/cpu_transformer.cpp`](tools/gem5_cpu/cpu_transformer.cpp) 和 [`new_code/examples/transformer/cpu_model.h`](new_code/examples/transformer/cpu_model.h) 是**本專案撰寫**的 Transformer CPU 工作負載，並非 gem5 附帶的預訓練模型或標準 CPU benchmark。gem5 執行編譯後的 x86-64 程式並統計其週期。|
+
+簡報或論文可寫成：「CPU 基準為 gem5 v25.1.0.0（commit `7a2b0e4`）之 X86O3CPU，x86-64 syscall-emulation 模式，單核心／單執行緒，時脈 1 GHz；快取和主記憶體採本專案設定。」gem5 官方[引用指南](https://www.gem5.org/getting_started/)建議引用 *The gem5 Simulator: Version 20.0+*，並在方法中註明使用版本；上列設定與工作負載也應一起交代。這是架構模擬結果，沒有校準到特定商用 CPU，也不是 180 nm 實體晶片量測。
+
 ## 第一次在組員電腦上安裝
 
 在有 WSL Ubuntu 的 Windows 電腦，或 Ubuntu Linux 上，先取得本專案並進入專案根目錄。`tools/gem5/` 是本機安裝目錄，已被 Git 忽略；**clone 專案後必須各自建置一次**。
