@@ -36,12 +36,23 @@ class NoCSim : public sc_module {
         SC_HAS_PROCESS(NoCSim);
 
         NoCSim(sc_module_name name);
+        // Network-side completion only; callers must also check destination
+        // Router/FIFO/DMA state after advancing the SystemC delta cycles.
+        bool idle() const {
+            if (!pending_packets.empty() || !trans_states.empty()) return false;
+            for (size_t node = 0; node < in_ports.size(); ++node) {
+                if (send_busy[node] || recv_busy[node] ||
+                    in_ports[node].num_available() != 0) return false;
+            }
+            return true;
+        }
         // IO ports
         sc_in_clk SC_NAMED(clk);
         sc_vector<sc_fifo_in<LLM_SIM_NOC::PacketPtr_t<T>>> in_ports;
         sc_vector<fifo_out<LLM_SIM_NOC::PacketPtr_t<T>>> out_fifos;
     
     private:
+        uint64_t cycle_ = 0; // Count existing clock edges, independent of time resolution.
         std::shared_ptr<NoCLat> noc_lat;
         std::shared_ptr<RouteAlgo> route_algo;
         LLM_SIM_NOC::AllOutQ_t alloutq;

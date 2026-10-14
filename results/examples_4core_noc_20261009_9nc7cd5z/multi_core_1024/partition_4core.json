@@ -1,0 +1,138 @@
+{
+  "layer1": [
+    {
+      "core": 0,
+      "output_start": 0,
+      "output_end": 128,
+      "input_dim": 1024,
+      "output_dim": 128,
+      "active": true
+    },
+    {
+      "core": 1,
+      "output_start": 128,
+      "output_end": 256,
+      "input_dim": 1024,
+      "output_dim": 128,
+      "active": true
+    },
+    {
+      "core": 2,
+      "output_start": 256,
+      "output_end": 384,
+      "input_dim": 1024,
+      "output_dim": 128,
+      "active": true
+    },
+    {
+      "core": 3,
+      "output_start": 384,
+      "output_end": 512,
+      "input_dim": 1024,
+      "output_dim": 128,
+      "active": true
+    }
+  ],
+  "layer2": [
+    {
+      "core": 0,
+      "output_start": 0,
+      "output_end": 64,
+      "input_dim": 512,
+      "output_dim": 64,
+      "active": true
+    },
+    {
+      "core": 1,
+      "output_start": 64,
+      "output_end": 128,
+      "input_dim": 512,
+      "output_dim": 64,
+      "active": true
+    },
+    {
+      "core": 2,
+      "output_start": 128,
+      "output_end": 192,
+      "input_dim": 512,
+      "output_dim": 64,
+      "active": true
+    },
+    {
+      "core": 3,
+      "output_start": 192,
+      "output_end": 256,
+      "input_dim": 512,
+      "output_dim": 64,
+      "active": true
+    }
+  ],
+  "layer3": [
+    {
+      "core": 0,
+      "output_start": 0,
+      "output_end": 32,
+      "input_dim": 256,
+      "output_dim": 32,
+      "active": true
+    },
+    {
+      "core": 1,
+      "output_start": 32,
+      "output_end": 64,
+      "input_dim": 256,
+      "output_dim": 32,
+      "active": true
+    },
+    {
+      "core": 2,
+      "output_start": 64,
+      "output_end": 96,
+      "input_dim": 256,
+      "output_dim": 32,
+      "active": true
+    },
+    {
+      "core": 3,
+      "output_start": 96,
+      "output_end": 128,
+      "input_dim": 256,
+      "output_dim": 32,
+      "active": true
+    }
+  ],
+  "layer4": [
+    {
+      "core": 0,
+      "output_start": 0,
+      "output_end": 5,
+      "input_dim": 128,
+      "output_dim": 5,
+      "active": true
+    },
+    {
+      "core": 1,
+      "output_start": 5,
+      "output_end": 10,
+      "input_dim": 128,
+      "output_dim": 5,
+      "active": true
+    },
+    {
+      "core": 2,
+      "output_start": 10,
+      "output_end": 15,
+      "input_dim": 128,
+      "output_dim": 5,
+      "active": true
+    },
+    {
+      "core": 3,
+      "output_start": 15,
+      "output_end": 20,
+      "input_dim": 128,
+      "output_dim": 5,
+      "active": true
+    }
+  ]
+}

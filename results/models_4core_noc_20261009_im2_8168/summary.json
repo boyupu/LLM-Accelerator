@@ -1,0 +1,282 @@
+[
+  {
+    "model_directory": "mlp_1024_512_256_128_20",
+    "source": "model/mlp_1024_512_256_128_20/model.json",
+    "source_sha256": "5ba4af2eb431b1df9287171849a00240d604363fa20387da222d0753bd4f2775",
+    "dimensions": "1024 -> 512 -> 256 -> 128 -> 20",
+    "layers": 4,
+    "physical_cores": 4,
+    "parameters": 691604,
+    "macs": 690688,
+    "cpu_ns": 68038.71428571429,
+    "modeled_ns": 8466,
+    "simulator_host_ms": 31.21575,
+    "simulator_max_abs_error": 8.940696716308594e-08,
+    "cpu_max_abs_error": 8.940696716308594e-08,
+    "merge_mode": "noc_gather_unicast_broadcast",
+    "pass": true,
+    "layer_times": [
+      {
+        "layer": 1,
+        "total_ns": 5049.0,
+        "gather_ns": 621.0,
+        "broadcast_ns": 2109.0,
+        "dram_export_ns": 0.0
+      },
+      {
+        "layer": 2,
+        "total_ns": 2099.0,
+        "gather_ns": 373.0,
+        "broadcast_ns": 1117.0,
+        "dram_export_ns": 0.0
+      },
+      {
+        "layer": 3,
+        "total_ns": 1086.0,
+        "gather_ns": 249.0,
+        "broadcast_ns": 621.0,
+        "dram_export_ns": 0.0
+      },
+      {
+        "layer": 4,
+        "total_ns": 232.0,
+        "gather_ns": 150.0,
+        "broadcast_ns": 0.0,
+        "dram_export_ns": 23.0
+      }
+    ]
+  },
+  {
+    "model_directory": "mlp_128_64_10",
+    "source": "model/mlp_128_64_10/model.json",
+    "source_sha256": "76cca88629c1549689836cd0a3f078208584e6a175250080a37eaa5a943f72c6",
+    "dimensions": "128 -> 64 -> 10",
+    "layers": 2,
+    "physical_cores": 4,
+    "parameters": 8906,
+    "macs": 8832,
+    "cpu_ns": 1983.98851590106,
+    "modeled_ns": 920,
+    "simulator_host_ms": 4.085959,
+    "simulator_max_abs_error": 1.341104507446289e-07,
+    "cpu_max_abs_error": 1.341104507446289e-07,
+    "merge_mode": "noc_gather_unicast_broadcast",
+    "pass": true,
+    "layer_times": [
+      {
+        "layer": 1,
+        "total_ns": 707.0,
+        "gather_ns": 187.0,
+        "broadcast_ns": 373.0,
+        "dram_export_ns": 0.0
+      },
+      {
+        "layer": 2,
+        "total_ns": 213.0,
+        "gather_ns": 139.0,
+        "broadcast_ns": 0.0,
+        "dram_export_ns": 22.0
+      }
+    ]
+  },
+  {
+    "model_directory": "mlp_128_64_10_linear",
+    "source": "model/mlp_128_64_10_linear/model.json",
+    "source_sha256": "e5a92415c9e8d918f4a3c16b46ad6a311a4fcabe3e637b5597384089bb92c581",
+    "dimensions": "128 -> 64 -> 10",
+    "layers": 2,
+    "physical_cores": 4,
+    "parameters": 8906,
+    "macs": 8832,
+    "cpu_ns": 1818.3895759717313,
+    "modeled_ns": 886,
+    "simulator_host_ms": 3.96525,
+    "simulator_max_abs_error": 4.76837158203125e-07,
+    "cpu_max_abs_error": 4.76837158203125e-07,
+    "merge_mode": "noc_gather_unicast_broadcast",
+    "pass": true,
+    "layer_times": [
+      {
+        "layer": 1,
+        "total_ns": 673.0,
+        "gather_ns": 187.0,
+        "broadcast_ns": 373.0,
+        "dram_export_ns": 0.0
+      },
+      {
+        "layer": 2,
+        "total_ns": 213.0,
+        "gather_ns": 139.0,
+        "broadcast_ns": 0.0,
+        "dram_export_ns": 22.0
+      }
+    ]
+  },
+  {
+    "model_directory": "mlp_16_32_8",
+    "source": "model/mlp_16_32_8/model.json",
+    "source_sha256": "aa1e97294b5d7dc9c49f21df5ba5f8c2f0ca2980ffaaa314b6df3d2c31cfabb5",
+    "dimensions": "16 -> 32 -> 8",
+    "layers": 2,
+    "physical_cores": 4,
+    "parameters": 808,
+    "macs": 768,
+    "cpu_ns": 528.7154377880184,
+    "modeled_ns": 713,
+    "simulator_host_ms": 3.246125,
+    "simulator_max_abs_error": 5.960464477539063e-08,
+    "cpu_max_abs_error": 5.960464477539063e-08,
+    "merge_mode": "noc_gather_unicast_broadcast",
+    "pass": true,
+    "layer_times": [
+      {
+        "layer": 1,
+        "total_ns": 504.0,
+        "gather_ns": 156.0,
+        "broadcast_ns": 249.0,
+        "dram_export_ns": 0.0
+      },
+      {
+        "layer": 2,
+        "total_ns": 209.0,
+        "gather_ns": 138.0,
+        "broadcast_ns": 0.0,
+        "dram_export_ns": 21.0
+      }
+    ]
+  },
+  {
+    "model_directory": "mlp_256_128_64_10",
+    "source": "model/mlp_256_128_64_10/model.json",
+    "source_sha256": "27acce710f073a57c911c2ebaca6a2c5b01fa5a8bd98d8eeb341354e1ac47cf9",
+    "dimensions": "256 -> 128 -> 64 -> 10",
+    "layers": 3,
+    "physical_cores": 4,
+    "parameters": 41802,
+    "macs": 41600,
+    "cpu_ns": 5727.083333333333,
+    "modeled_ns": 2024,
+    "simulator_host_ms": 8.320625,
+    "simulator_max_abs_error": 7.450580596923828e-08,
+    "cpu_max_abs_error": 7.450580596923828e-08,
+    "merge_mode": "noc_gather_unicast_broadcast",
+    "pass": true,
+    "layer_times": [
+      {
+        "layer": 1,
+        "total_ns": 1135.0,
+        "gather_ns": 249.0,
+        "broadcast_ns": 621.0,
+        "dram_export_ns": 0.0
+      },
+      {
+        "layer": 2,
+        "total_ns": 676.0,
+        "gather_ns": 187.0,
+        "broadcast_ns": 373.0,
+        "dram_export_ns": 0.0
+      },
+      {
+        "layer": 3,
+        "total_ns": 213.0,
+        "gather_ns": 139.0,
+        "broadcast_ns": 0.0,
+        "dram_export_ns": 22.0
+      }
+    ]
+  },
+  {
+    "model_directory": "mlp_256_256_256_256_64_10",
+    "source": "model/mlp_256_256_256_256_64_10/model.json",
+    "source_sha256": "eaf7ef382b238621916de414c2a08c9cb23d05e6f9dc28dca7bc87d5733e970f",
+    "dimensions": "256 -> 256 -> 256 -> 256 -> 64 -> 10",
+    "layers": 5,
+    "physical_cores": 4,
+    "parameters": 214474,
+    "macs": 213632,
+    "cpu_ns": 25884.978260869564,
+    "modeled_ns": 6499,
+    "simulator_host_ms": 23.11075,
+    "simulator_max_abs_error": 3.725290298461914e-08,
+    "cpu_max_abs_error": 3.725290298461914e-08,
+    "merge_mode": "noc_gather_unicast_broadcast",
+    "pass": true,
+    "layer_times": [
+      {
+        "layer": 1,
+        "total_ns": 1892.0,
+        "gather_ns": 373.0,
+        "broadcast_ns": 1117.0,
+        "dram_export_ns": 0.0
+      },
+      {
+        "layer": 2,
+        "total_ns": 1843.0,
+        "gather_ns": 373.0,
+        "broadcast_ns": 1117.0,
+        "dram_export_ns": 0.0
+      },
+      {
+        "layer": 3,
+        "total_ns": 1843.0,
+        "gather_ns": 373.0,
+        "broadcast_ns": 1117.0,
+        "dram_export_ns": 0.0
+      },
+      {
+        "layer": 4,
+        "total_ns": 708.0,
+        "gather_ns": 187.0,
+        "broadcast_ns": 373.0,
+        "dram_export_ns": 0.0
+      },
+      {
+        "layer": 5,
+        "total_ns": 213.0,
+        "gather_ns": 139.0,
+        "broadcast_ns": 0.0,
+        "dram_export_ns": 22.0
+      }
+    ]
+  },
+  {
+    "model_directory": "mlp_512_512_128_20",
+    "source": "model/mlp_512_512_128_20/model.json",
+    "source_sha256": "d75a159ac92d8f3ae1b8563d2144bf57a2fbd498c42586a171d1afd855fe45bd",
+    "dimensions": "512 -> 512 -> 128 -> 20",
+    "layers": 3,
+    "physical_cores": 4,
+    "parameters": 330900,
+    "macs": 330240,
+    "cpu_ns": 29423.6,
+    "modeled_ns": 5398.999999999999,
+    "simulator_host_ms": 19.180792,
+    "simulator_max_abs_error": 1.1920928955078125e-07,
+    "cpu_max_abs_error": 1.1920928955078125e-07,
+    "merge_mode": "noc_gather_unicast_broadcast",
+    "pass": true,
+    "layer_times": [
+      {
+        "layer": 1,
+        "total_ns": 3953.0,
+        "gather_ns": 621.0,
+        "broadcast_ns": 2109.0,
+        "dram_export_ns": 0.0
+      },
+      {
+        "layer": 2,
+        "total_ns": 1214.0,
+        "gather_ns": 249.0,
+        "broadcast_ns": 621.0,
+        "dram_export_ns": 0.0
+      },
+      {
+        "layer": 3,
+        "total_ns": 232.0,
+        "gather_ns": 150.0,
+        "broadcast_ns": 0.0,
+        "dram_export_ns": 23.0
+      }
+    ]
+  }
+]

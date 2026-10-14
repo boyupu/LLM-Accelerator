@@ -1,0 +1,10 @@
+# Layer 2 - Core 1
+# Input: 32
+# Output: 2
+
+# Array IN is ready from the previous Broadcast phase
+ARRAY IS 32 2 weight2_core1.bin 0 256
+DMA ARRAY OUT 0 VECTOR IN 0 2 0
+DRAM 1 bias2_core1.bin 0 8
+DMA DRAM READ 0 VECTOR WEIGHT 0 2 0
+VECTOR ADD 2

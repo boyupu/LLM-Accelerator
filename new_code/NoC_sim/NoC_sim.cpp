@@ -28,6 +28,7 @@ template <typename T>
 void NoCSim<T>::run() {
     while(true) {
         wait();
+        ++cycle_;
         check_alloutq(alloutq); // check if any packet finishes at this cycle and update states
         
         for(size_t src_num = 0; src_num < in_ports.size(); ++src_num) {
@@ -57,7 +58,7 @@ void NoCSim<T>::run() {
                 
                 // get latency and path for all receiver
                 auto [pathunion, allpath] = route_algo->get_path(src_num, pending_packets[src_num]->dst_ids);
-                auto [lat, hop_vec] = noc_lat->get_latency(alloutq, *(pending_packets[src_num]), allpath);
+                auto [lat, hop_vec] = noc_lat->get_latency(alloutq, *(pending_packets[src_num]), allpath, cycle_);
 
                 const uint64_t hop_svc_time = hop_svc_cycle(pending_packets[src_num]->flit_size);
                 insert_alloutq(alloutq, hop_vec, hop_svc_time); // insert the new hops into alloutq for future congestion tracking
@@ -74,9 +75,12 @@ void NoCSim<T>::run() {
         for(auto& [src_id, trans_state] : trans_states) {
             for(auto it = trans_state.dst2time.begin(); it != trans_state.dst2time.end();) {
                 if(it->second <= 0) {
-                    this->recv_busy[it->first] = false; // mark dst as not busy
-                    out_fifos[it->first].nb_write(pending_packets[src_id]); // write the packet to output fifo
-                    it = trans_state.dst2time.erase(it); // erase returns next iterator
+                    if (out_fifos[it->first].nb_write(pending_packets[src_id])) {
+                        this->recv_busy[it->first] = false;
+                        it = trans_state.dst2time.erase(it);
+                    } else {
+                        ++it; // Keep the packet and reservation until delivery succeeds.
+                    }
                 } else {
                     it->second -= 1; // decrease the remaining time for each dst
                     ++it; // manually increment iterator
@@ -108,7 +112,7 @@ void NoCSim<T>::check_alloutq(LLM_SIM_NOC::AllOutQ_t& alloutq) {
     for(size_t router_id = 0; router_id < alloutq.size(); ++router_id) {
         for(size_t dir = 0; dir < alloutq[router_id].size(); ++dir) {
             while(!alloutq[router_id][dir].empty() &&
-                  alloutq[router_id][dir].front().ready_at + alloutq[router_id][dir].front().remaining < static_cast<uint64_t>(sc_time_stamp().to_double())) {
+                  alloutq[router_id][dir].front().ready_at + alloutq[router_id][dir].front().remaining <= cycle_) {
                 alloutq[router_id][dir].pop();
             }
         }

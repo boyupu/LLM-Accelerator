@@ -1,0 +1,3 @@
+# Send Core 3 local output to Core 0
+DMA VECTOR OUT 0 NOC WRITE 0 8 0
+NOC 3 0 VECTOR OUT 0 NOC READ 0 0 8

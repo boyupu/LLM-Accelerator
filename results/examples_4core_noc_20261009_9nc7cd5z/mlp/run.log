@@ -1,0 +1,64 @@
+
+        SystemC 3.0.2-Accellera --- Oct 31 2025 16:51:39
+        Copyright (c) 1996-2025 by all Contributors,
+        ALL RIGHTS RESERVED
+
+========================================
+4-Core MLP Simulator (NoC Gather + Broadcast)
+Model: 4 -> 8 -> 2
+Layers: 2
+========================================
+NoC connected: Core 0..3 -> mesh nodes 0..3; 64 nodes, shared 1 ns clock.
+Sequential NoC Gather and unicast Broadcast enabled.
+
+----------------------------------------
+Layer 1: 4 -> 8
+  Core 0: output[0:2]
+  Core 1: output[2:4]
+  Core 2: output[4:6]
+  Core 3: output[6:8]
+Executing vector operation with mode = 5 and dim = 2
+Executing vector operation with mode = 5 and dim = 2
+Executing vector operation with mode = 5 and dim = 2
+Executing vector operation with mode = 5 and dim = 2
+Executing vector operation with mode = 4 and dim = 2
+Executing vector operation with mode = 4 and dim = 2
+Executing vector operation with mode = 4 and dim = 2
+Executing vector operation with mode = 4 and dim = 2
+Layer 1 complete: 287 ns; Gather: 138 ns; Broadcast: 53 ns; DRAM export: 0 ns
+
+----------------------------------------
+Layer 2: 8 -> 2
+  Core 0: output[0:1]
+  Core 1: output[1:2]
+  Core 2: idle
+  Core 3: idle
+Executing vector operation with mode = 5 and dim = 1
+Executing vector operation with mode = 5 and dim = 1
+Layer 2 complete: 120 ns; Gather: 50 ns; Broadcast: 0 ns; DRAM export: 21 ns
+
+========================================
+Final Output Comparison
+========================================
+output[0]: 4-core=1.3581837 CPU=1.3581837 reference=1.3581836 error=0.0000001
+output[1]: 4-core=0.0065898 CPU=0.0065898 reference=0.0065898 error=0.0000000
+
+========================================
+4-Core MLP PASS
+========================================
+
+Model: 4 -> 8 -> 2
+Layers: 2
+Physical cores: 4
+Parameters: 58; dense MACs per inference: 48
+CPU baseline: single-thread C++ float32, resident weights, batch size 1
+CPU median batch-average inference time: 136.17 ns
+Layer 1 modeled time: 287.00 ns (Gather 138.00 ns, Broadcast 53.00 ns, DRAM export 0.00 ns)
+Layer 2 modeled time: 120.00 ns (Gather 50.00 ns, Broadcast 0.00 ns, DRAM export 21.00 ns)
+4-core modeled time: 407.00 ns
+Simulator host wall time: 4.53 ms
+CPU and simulator outputs: PASS (absolute tolerance 1e-5)
+Merge: sequential NoC Gather into Core 0 DMA K_BUFFER.
+Next-layer handoff: sequential unicast Broadcast through NoC.
+Gather/Broadcast times include DMA, Router, NoC and completion polling; these are not isolated network latencies. Existing NoC service parameters are preserved and not physically calibrated.
+No hardware speedup is established: Array/DRAM use placeholder latencies.
