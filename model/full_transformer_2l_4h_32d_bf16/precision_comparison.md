@@ -6,11 +6,11 @@ Both architectures use resident weights and SiLU/MUL fusion.
 
 | Mode | Modeled time (us) | Array weight read bytes | Compute cycles | Conversion cycles |
 |---|---:|---:|---:|---:|
-| fp32 | 29.382 | 91136 | 11660 | 0 |
-| bf16 | 29.254 | 50176 | 11660 | 192 |
+| fp32 | 57.446 | 91136 | 11660 | 0 |
+| bf16 | 57.318 | 50176 | 11660 | 192 |
 
 Array weight payload reduction: 44.94%.
-Modeled latency reduction: 0.44%.
+Modeled latency reduction: 0.22%.
 BF16 implementation max absolute error against independent BF16 reference: 4.17232513e-07.
 Logits max absolute deviation from FP32: 0.0160958767.
 Logits RMSE: 0.00513144508; relative L2 error: 0.535435%.

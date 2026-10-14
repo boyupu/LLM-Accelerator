@@ -35,3 +35,9 @@ model/qkv_weight_reuse_*/*_run.log
 model/full_transformer_*/state_*.bin
 model/full_transformer_*/*_logits.bin
 model/full_transformer_*/*_run.log
+
+# Local gem5 installation and simulator output
+/tools/gem5/
+/tools/gem5_cpu/m5out*/
+/tools/gem5_cpu/bin/
+/tools/gem5_cpu/build.log

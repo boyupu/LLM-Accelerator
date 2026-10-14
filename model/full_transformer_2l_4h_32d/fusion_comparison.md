@@ -4,10 +4,10 @@ Both modes use resident weights and the same MAC, RMSNorm and Softmax engines.
 
 | Mode | Modeled time (us) | Fused calls | Fused cycles | Checked tensors |
 |---|---:|---:|---:|---:|
-| resident | 29.798 | 0 | 0 | 148 |
-| fused | 29.382 | 8 | 256 | 146 |
+| resident | 57.822 | 0 | 0 | 148 |
+| fused | 57.446 | 8 | 296 | 146 |
 
-Modeled latency reduction: 1.40%.
+Modeled latency reduction: 0.65%.
 Intermediate DRAM payload avoided: 4096 bytes (read + write).
 This payload is derived from fused element counters; it is not an aggregate DRAM bus counter.
 Logits are bit-identical; both modes pass the independent unfused float32 graph reference.

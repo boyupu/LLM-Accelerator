@@ -1,9 +1,10 @@
 # Streaming RMS / RMSNorm Engine
 
-VectorUnit now executes RMS instructions with a clocked 8-lane data path,
-instead of using VectorOp's functional calculation plus a fixed 951-cycle wait.
-Softmax and fused SiLU/MUL also use clocked pipelines, described below. Other Vector modes
-retain their current implementation and latency models.
+VectorUnit executes RMS, Softmax and fused SiLU/MUL with clocked pipelines.
+The original VectorOp instruction latencies are retained as lower bounds on
+completion. A pipeline may expose internal work earlier, but its result is not
+published or released to the next instruction before the original latency.
+Other Vector modes retain their original latency models.
 
 ```text
 input buffer -> 8 square lanes -> pipelined pairwise add tree
@@ -18,25 +19,29 @@ Unused lanes in a tail chunk are zeroed. After the final square sum is ready,
 one scalar unit computes the normalization factor. The multiplier lanes then
 compute x*gamma and multiply by the factor in two cycles per chunk.
 
-For C = ceil(dim / RMS_LANES), the current cycle model is:
+For C = ceil(dim / RMS_LANES), the internal pipeline schedule is:
 
 ```text
 RMS_SETUP_CYCLES + C + RMS_TREE_STAGES + 1 + RMS_INVERSE_CYCLES + 2*C
 ```
 
 Defaults are 8 lanes, 3 tree stages, 2 setup cycles, and 8 scalar inverse cycles.
-A 32-element vector takes 26 cycles; a 2048-element vector takes 782 cycles.
+Instruction time is `max(pipeline cycles, 951)`, where 951 is the original
+complete RMS latency. A 32-element vector now takes 951 cycles (26 active
+pipeline cycles plus 925 hold cycles); a 2048-element vector takes 951 cycles
+(782 active plus 169 hold). The original 951 is not added to the pipeline
+schedule, which would count the same work twice.
 Input and gamma must fit the configured 2048-element Vector capacity.
 
 RMS_NORM preserves epsilon inside sqrt; legacy RMS preserves epsilon outside
 sqrt and its all-zero handling. Pairwise reduction and multiplication by a
 shared reciprocal change floating-point rounding versus scalar sequential
 reduction/division. Comparisons therefore use tolerances, not old bit patterns.
-The functional VectorOp remains an independent numeric helper with its legacy
-RMS latency return; VectorUnit bypasses that helper for actual RMS execution.
+The functional VectorOp remains an independent numeric helper with its original
+RMS latency return; VectorUnit applies that same latency floor.
 
 Counters expose rmsCalls(), rmsCycles() and rmsSquareElements(). The full
-Transformer validates its 20 calls and 520 RMS cycles against its graph.
+Transformer validates its 20 calls and 19,020 RMS cycles against its graph.
 Tests cover the previous Vector modes plus zero input, lane-aligned length,
 partial tail, multiple chunks, exact cycle counts and squared-element counts.
 
@@ -67,15 +72,17 @@ Negative-infinity attention masks are supported; NaN, positive infinity and an
 all-masked vector are rejected. Normalization starts after the denominator is
 ready. Instructions themselves remain serialized.
 
-For M=ceil(dim/8), E=ceil(dim/4), the current cycle count is:
+For M=ceil(dim/8), E=ceil(dim/4), the internal pipeline count is:
 
 ```text
 2 + (M+3+1) + (E+8+2+1) + 4 + M
 ```
 
-Dimensions 1..4 take 24 cycles, dimension 32 takes 37, and dimension 2048 takes
-1045. Unlike the old fixed 313-cycle wait, larger vectors now cost more cycles.
-The full sample has 33 Softmax calls (112 exponent elements), totaling 805 cycles.
+The original complete instruction latency is
+`69*ceil(dim/128)+244` cycles. The reported instruction time is the larger
+of that latency and the pipeline count. Dimensions 1..4 and 32 therefore take
+313 cycles; dimension 2048 takes 1348 cycles. The full sample has 33 Softmax
+calls (112 exponent elements), totaling 10,329 cycles.
 softmaxCalls(), softmaxCycles() and softmaxExpElements() expose these counters.
 
 Trade-offs: four exponential units, comparator/add trees, pipeline registers,
@@ -89,7 +96,8 @@ The simulator uses exact host std::exp with delayed availability, not an RTL
 exponential approximation. Its throughput, 8-cycle exponential latency, 4-cycle
 reciprocal latency and SRAM ports are assumptions requiring hardware calibration.
 The independent functional VectorOp retains its legacy Softmax latency return;
-VectorUnit bypasses it. History comments include Softmax configuration/counters.
+VectorUnit applies its latency as a lower bound. History comments include
+Softmax configuration/counters.
 
 ## Fused SiLU / MUL (SwiGLU)
 
@@ -109,7 +117,10 @@ final multiplication. No full-vector activation scratch bank is added.
 Only the final result is published after the pipeline drains; busy protects both
 input buffers throughout the instruction using the existing MainCtrl DMA hazards.
 
-Cycles = `2 + ceil(dim/4) + 14`: 32 cycles for dim=64 and 528 for dim=2048.
+Pipeline cycles = `2 + ceil(dim/4) + 14`. For the fused instruction, the
+original separate SiLU and MUL complete latencies are added as a conservative
+lower bound; completion uses the larger of this bound and the pipeline count.
+That is 37 cycles for dim=64 (32 pipeline + 5 hold) and 528 for dim=2048.
 Counters are siluMulCalls(), siluMulCycles(), and siluMulElements(). The stable
 positive/negative sigmoid equations and the two separate float32 multiplies
 preserve the original SiLU then MUL rounding sequence.
