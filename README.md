@@ -60,7 +60,8 @@ cmake --build new_code/build --target run_cnn -j2
 ./new_code/build/bin/run_cnn
 ```
 
-See [CNN model and timing details](model/cnn_64_64_3_conv3_16/README.md).
+
+Se [CNN model and timing details](model/cnn_64_64_3_conv3_16/README.md).
 
 ## Transformer Attention Example
 
@@ -86,3 +87,68 @@ python3 new_code/examples/attention/run_token_sweep.py
 
 See [attention token comparison](model/attention_comparison.md). Single-command
 examples are limited to 2048 tokens; larger sequences require tiling support.
+
+## BOYU Resident Weight Architecture
+
+Core/ArrayUnit now supports an explicit 16 KiB resident weight bank with
+`ARRAY LOAD` and `ARRAY ... REUSE`. MainCtrl recognizes their different
+DMA/DRAM dependencies. Existing fetch-and-compute commands remain compatible.
+
+```bash
+cmake -S new_code -B new_code/build
+cmake --build new_code/build --target run_weight_reuse -j2
+python3 new_code/examples/transformer/compare_weight_reuse.py
+```
+
+See [Core architecture specification](new_code/Core/ArrayUnit/README.md) and
+[controlled weight reuse results](model/qkv_weight_reuse_32_96_8/comparison.md).
+This change is demonstrated with repeated QKV projections; full-block
+generators still use legacy commands.
+
+## Complete Transformer Example
+
+The complete tiny decoder-only model includes embedding, two blocks with four
+causal attention heads each, RoPE, standard RMSNorm, SwiGLU FFN, residuals,
+final norm and vocabulary logits. Unlike the earlier isolated block, it uses
+the resident weight architecture across multiple prompt tokens.
+
+```bash
+python3 new_code/examples/transformer/generate_full.py
+cmake -S new_code -B new_code/build
+cmake --build new_code/build --target run_full_transformer -j2
+./new_code/build/bin/run_full_transformer resident
+python3 new_code/examples/transformer/compare_full.py
+```
+
+See [full model architecture and verification](model/full_transformer_2l_4h_32d/README.md)
+and [baseline/resident comparison](model/full_transformer_2l_4h_32d/comparison.md).
+The earlier block generator remains a legacy baseline; this new model integrates
+LOAD/REUSE, and RMS_NORM retains compatibility with old RMS commands.
+
+## BOYU Finite MAC Engine
+
+Core/ArrayUnit now executes an 8-lane MAC schedule across clock edges, with
+output tiling, masked tail lanes and separate QK scaling. Matrix dimensions
+determine compute cycles instead of the previous fixed 5-cycle wait.
+The full-model report validates 87296 MACs and 11660 compute cycles.
+See [Array scheduling assumptions](new_code/Core/ArrayUnit/README.md).
+
+Earlier MLP/Attention plots and aggregate tables are historical measurements
+from the fixed-latency version unless regenerated. Current per-model reports
+may have been updated independently; do not mix the two timing models.
+
+## BOYU Streaming RMS Engine
+
+Softmax now also has a clocked max/exp/sum/normalization pipeline in VectorUnit.
+Its four exponent lanes have an assumed eight-cycle latency; a 2048-float
+scratch buffer costs 8 KiB. On the full sample, 33 calls take 805 cycles instead
+of the old fixed 10329; resident modeled time changes from 39.322 to 29.798 us.
+Larger vectors can be slower than the old placeholder (1045 cycles at dim 2048).
+These are abstract schedule results, not measured silicon performance. Details
+and trade-offs are in [VectorUnit README](new_code/Core/VectorUnit/README.md).
+
+Core/VectorUnit now executes RMS and RMS_NORM with eight square/multiply lanes,
+a pipelined reduction tree and a scalar normalization unit. The width-32 case
+takes 26 cycles instead of the earlier fixed 951 cycles. Full-model history
+records the RMS architecture and counters alongside its existing timing rows.
+See [Vector pipeline assumptions](new_code/Core/VectorUnit/README.md).

@@ -1,4 +1,23 @@
 #include "DRAM_sim/DataManager.h"
+#include <stdexcept>
+
+template <typename T>
+std::vector<uint16_t> DataManager<T>::read_bf16(const LLM_SIM_DRAM::DRAMAddrPtr_t& addr) {
+    if (!addr || !addr->size_bytes || addr->size_bytes % 2 || addr->offset_bytes % 2)
+        throw std::invalid_argument("Invalid packed BF16 address");
+    std::lock_guard<std::mutex> file_lk(get_file_mutex(addr->file_path));
+    std::ifstream file(addr->file_path, std::ios::binary);
+    if (!file) throw std::runtime_error("Cannot open BF16 tensor " + addr->file_path);
+    file.seekg(addr->offset_bytes);
+    std::vector<uint16_t> result(addr->size_bytes / 2);
+    // Explicit little-endian decoding matches the generated file on any host.
+    for (auto& value : result) {
+        unsigned char bytes[2];
+        if (!file.read(reinterpret_cast<char*>(bytes), 2)) throw std::runtime_error("Short BF16 tensor read");
+        value = static_cast<uint16_t>(bytes[0]) | (static_cast<uint16_t>(bytes[1]) << 8);
+    }
+    return result;
+}
 
 template <typename T>
 DataManager<T>::DataManager() {}

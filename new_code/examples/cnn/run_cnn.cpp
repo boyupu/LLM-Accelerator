@@ -159,7 +159,7 @@ int sc_main(int argc, char* argv[]) {
                << "Output check: " << (pass ? "CNN PASS" : "CNN FAIL") << "; 65536 values, absolute tolerance 1e-5\n"
                << "Weights are reread for every patch; im2col is software preprocessing.\n"
                << "Modeled time excludes CPU im2col preparation; file I/O excluded from CPU timing.\n"
-               << "Fixed Array latency, no physical tiling/capacity model; no hardware speedup established.\n";
+               << "Finite-lane Array model; spatial tiling/capacity not fully modeled; no hardware speedup established.\n";
         std::cout << report.str() << std::scientific
                   << "CPU max error: " << cpu_error << "; simulator max error: " << simulator_error << '\n';
         std::ofstream comparison("comparison.txt"); comparison << report.str();

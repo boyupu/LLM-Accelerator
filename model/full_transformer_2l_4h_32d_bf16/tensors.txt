@@ -1,0 +1,17 @@
+embedding 1024
+gamma 32
+rope0 8
+rope1 8
+rope2 8
+rope3 8
+l0_wqkv 3072
+l0_wo 1024
+l0_wg 2048
+l0_wu 2048
+l0_wd 2048
+l1_wqkv 3072
+l1_wo 1024
+l1_wg 2048
+l1_wu 2048
+l1_wd 2048
+lm_head 1024

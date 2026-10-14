@@ -1,5 +1,17 @@
 # MLP CPU and Accelerator Comparison
 
+Timing note: the MLP table below is a historical fixed-latency snapshot.
+Core now uses an 8-lane MAC schedule. Some per-model reports were rerun with
+the new engine; rerun the suite before comparing all models under one schedule.
+
+[Complete 2-layer, 4-head Transformer example](full_transformer_2l_4h_32d/README.md)
+runs embedding through vocabulary logits using the resident bank, with
+148 reference tensor checks and causal attention validation.
+
+The BOYU branch now includes a [resident weight architecture experiment](qkv_weight_reuse_32_96_8/comparison.md)
+that modifies Core/ArrayUnit and MainCtrl. It compares repeated identical QKV
+projection work with legacy weight fetch versus an explicit resident bank.
+
 Fixed random float32 models, seed 42, batch size 1. Output layers are linear.
 
 CPU: measured single-thread C++ inference, tensors resident in memory; no file I/O.
@@ -53,3 +65,9 @@ QKV projection and other Transformer block operations are outside this workload.
 
 The [attention token sweep](attention_comparison.md) compares 16, 128, 512 and
 2048 cached tokens with head dimension 32; all CPU and simulator stages passed.
+
+## Transformer Block
+
+[Single-head decode block, width 32, hidden 64, cache 16](transformer_block_32_64_16/README.md)
+connects RMS, QKV, RoPE, cache update, attention, Wo, residuals and SwiGLU FFN.
+It includes CPU comparison and stage/unit profiling as a baseline for architecture changes.

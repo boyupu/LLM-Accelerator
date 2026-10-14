@@ -1,5 +1,10 @@
 # Attention Token Sweep
 
+Historical timing snapshot: this table and chart used the earlier fixed Array
+latency. Core now uses a finite 8-lane MAC engine; rerun the token sweep to
+update the whole table. The 2048-token per-model report was independently
+verified with the new schedule (modeled 20.632 us).
+
 ![CPU measured versus accelerator modeled time](attention_comparison.png)
 
 Single query, single head, dimension 32, float32, seed 42.

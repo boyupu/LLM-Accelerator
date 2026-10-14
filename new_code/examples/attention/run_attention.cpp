@@ -128,7 +128,9 @@ int sc_main(int argc, char* argv[]) {
         LLM_SIM_DATA::DataPtr_t<float> last_array;
         int array_outputs = 0, quiet = 0;
         const auto start = std::chrono::steady_clock::now();
-        const size_t limit = 10000 + 2 * macs / LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH;
+        const size_t compute_budget = LLM_SIM_ARRAY::compute_cycles(cpu.dim, cpu.tokens, true)
+            + LLM_SIM_ARRAY::compute_cycles(cpu.tokens, cpu.dim);
+        const size_t limit = 10000 + 2 * (compute_budget + macs / LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH);
         for (size_t cycle = 0; cycle < limit && quiet < 5; ++cycle) {
             sc_start(1, SC_NS);
             const auto array = core.array_out_ch.read();

@@ -39,7 +39,7 @@ def write_summary(root, records):
         "Fixed random float32 models, seed 42, batch size 1. Output layers are linear.", "",
         "CPU: measured single-thread C++ inference, tensors resident in memory; no file I/O.",
         "Accelerator: modeled time at an assumed 1 GHz, including DMA/DRAM and completion drain.",
-        "Array latency is fixed; physical capacity and tiling are not modeled.",
+        "Array uses a finite MAC-lane schedule; physical capacity and spatial tiling are not fully modeled.",
         "CPU/modeled ratios are illustrative and are NOT validated hardware speedups.", "",
         "| Dimensions | Hidden Activation | CPU (us) | Modeled Accelerator (us) | CPU / Modeled | Output Check |",
         "|---|---|---:|---:|---:|---|",
@@ -67,6 +67,15 @@ def write_summary(root, records):
                   "executes QK -> Softmax -> SV with separate CPU and modeled timing reports.", ""]
     if (root / "attention_comparison.md").exists():
         lines += ["[Attention token sweep](attention_comparison.md) compares 16 to 2048 cached tokens.", ""]
+    if (root / "transformer_block_32_64_16/README.md").exists():
+        lines += ["## Transformer Block", "",
+                  "[Single-head decode block](transformer_block_32_64_16/README.md) includes full-block stage checks and profiling.", ""]
+    if (root / "qkv_weight_reuse_32_96_8/comparison.md").exists():
+        lines += ["## BOYU Resident Weight Architecture", "",
+                  "[Core weight-reuse experiment](qkv_weight_reuse_32_96_8/comparison.md) compares old and new Array behavior.", ""]
+    if (root / "full_transformer_2l_4h_32d/README.md").exists():
+        lines += ["## Complete Transformer", "",
+                  "[Full 2-layer, 4-head decoder](full_transformer_2l_4h_32d/README.md) uses resident weights and checks embedding through logits.", ""]
     (root / "README.md").write_text("\n".join(lines), encoding="utf-8")
 
 

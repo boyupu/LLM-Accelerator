@@ -59,7 +59,10 @@ class ArrayInst_t : public BaseInst_t {
             SV = 3,
             NUM_MODES = 4
         };
-        explicit ArrayInst_t(ArrayMode_t mode, int row, int col, LLM_SIM_DRAM::ReqPtr_t req_ptr) : req_ptr(req_ptr), row(row), col(col), mode(mode) {
+        enum class WeightAction_t { FETCH_AND_COMPUTE, LOAD_ONLY, REUSE };
+        explicit ArrayInst_t(ArrayMode_t mode, int row, int col, LLM_SIM_DRAM::ReqPtr_t req_ptr,
+                             WeightAction_t action = WeightAction_t::FETCH_AND_COMPUTE, bool bf16 = false)
+            : req_ptr(req_ptr), row(row), col(col), mode(mode), weight_action(action), bf16(bf16) {
             this->type_ = InstType_t::ARRAY;
         }
         
@@ -67,6 +70,8 @@ class ArrayInst_t : public BaseInst_t {
         const int row;
         const int col;
         const ArrayMode_t mode;
+        const WeightAction_t weight_action;
+        const bool bf16; // Packed BF16 weights and BF16 input, FP32 accumulator/output.
 
         
 };
@@ -85,13 +90,16 @@ class VectorInst_t: public BaseInst_t {
             SILU = 4,
             ADD = 5,
             MUL = 6,
-            NUM_OPS = 7
+            SILU_MUL = 7,
+            NUM_OPS = 8
         };
-        explicit VectorInst_t(VectorMode_t mode, int dim) : dim(dim), mode(mode) {
+        explicit VectorInst_t(VectorMode_t mode, int dim, bool standard_rms = false)
+            : dim(dim), mode(mode), standard_rms(standard_rms) {
             this->type_ = InstType_t::VECTOR;
         }
         const int dim;
         const VectorMode_t mode;
+        const bool standard_rms;
 
         // explicit VectorInst_t() { this->type_ = InstType_t::VECTOR; }
         

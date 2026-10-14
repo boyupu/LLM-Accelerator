@@ -48,7 +48,7 @@ def main():
     ax.legend(loc="upper left", frameon=False)
     fig.text(0.09, 0.095, "CPU: resident tensors, single-thread C++; median batch-average time.",
              fontsize=10, color="#596362")
-    fig.text(0.09, 0.065, "Modeled accelerator includes DRAM/DMA; fixed Array latency. Not a validated hardware speedup.",
+    fig.text(0.09, 0.065, "Modeled accelerator includes DRAM/DMA; uncalibrated Array timing. Not a validated hardware speedup.",
              fontsize=10, color="#596362")
     target = args.csv.parent / "attention_comparison"
     fig.savefig(target.with_suffix(".png"), facecolor="white")
