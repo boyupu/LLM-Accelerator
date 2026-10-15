@@ -111,6 +111,10 @@ std::vector<T> VectorUnit<T>::execute_rms_pipeline(
             result[base + lane] *= inverse;
         wait(); ++rms_cycles_;
     }
+    // The original 951 cycles describe the whole RMS instruction. Hold the
+    // result until that latency is met; adding 951 would count the pipeline twice.
+    const uint64_t rms_hold = rms_cycles(dim) - rms_pipeline_cycles(dim);
+    if (rms_hold) { wait(static_cast<int>(rms_hold)); rms_cycles_ += rms_hold; }
     ++rms_calls_;
     return result;
 }
@@ -195,6 +199,8 @@ std::vector<T> VectorUnit<T>::execute_softmax_pipeline(
             result[base + lane] = softmax_exp_buffer_[base + lane] * inverse;
         wait(); ++softmax_cycles_;
     }
+    const uint64_t softmax_hold = softmax_cycles(dim) - softmax_pipeline_cycles(dim);
+    if (softmax_hold) { wait(static_cast<int>(softmax_hold)); softmax_cycles_ += softmax_hold; }
     ++softmax_calls_;
     return result;
 }
@@ -254,6 +260,8 @@ std::vector<T> VectorUnit<T>::execute_silu_mul_pipeline(
         }
         wait(); ++silu_mul_cycles_;
     }
+    const uint64_t fused_hold = silu_mul_cycles(dim) - silu_mul_pipeline_cycles(dim);
+    if (fused_hold) { wait(static_cast<int>(fused_hold)); silu_mul_cycles_ += fused_hold; }
     ++silu_mul_calls_;
     return result;
 }

@@ -97,34 +97,33 @@ buffer and DRAM offsets; their tensor data are not computed on the host at runti
 RMS_NORM is a new Vector instruction represented as the existing RMS mode
 with a numerical-convention flag. It computes x*gamma/sqrt(mean(x*x)+eps).
 Old RMS commands retain the legacy sqrt(mean(x*x))+eps convention. Vector enums
-remain compatible with existing tests. VectorUnit now executes both with a
-streaming 8-lane square/reduction/scale pipeline, rather than the old 951-cycle
-wait. Pairwise reduction/shared reciprocal can change float32 rounding.
+remain compatible with existing tests. VectorUnit executes both with a
+streaming 8-lane square/reduction/scale pipeline, while retaining the original
+951-cycle complete instruction latency as a lower bound on completion.
+Pairwise reduction/shared reciprocal can change float32 rounding.
 
 ## Verification and Results
 
 148 complete output/intermediate tensors are compared to an independent
 Python reference with float32 rounding (absolute tolerance 1e-5). CPU execution
 implements the equations independently in C++, without calling ArrayOp/VectorOp.
-Both simulator modes passed and produced bit-identical logits. Current checks
+The current fused FP32 and BF16 runs passed their respective reference checks. Current checks
 also cover standard RMSNorm zero/nonzero inputs and a causal perturbation:
 modifying only the last prompt token leaves all earlier logits unchanged.
 
-| Path | CPU Graph Time (us) | Modeled Time (us) | Array Weight Read Bytes |
-|---|---:|---:|---:|
-| Legacy weight loading | 43.954 | 30.635 | 349184 |
-| Resident bank | 42.551 | 29.798 | 91136 |
+The current fused FP32 run takes **57,446 cycles (57.446 us at 1 GHz)**,
+with 75 Array weight reads and 91,136 bytes. The mixed BF16 run takes
+**57,318 cycles**. Both pass independent output checks and predict token 26.
+The 20 width-32 RMS instructions take 19,020 cycles; the 33 short Softmax
+instructions take 10,329 cycles. The eight fused SiLU/MUL instructions take
+296 cycles. Original complete instruction latencies are restored as lower bounds;
+the internal pipelined calculations are not charged a second time.
 
-Observed weight-read reduction: 73.9%; modeled full-pass latency reduction: 2.7%.
-Both rows now use streaming RMS and Softmax engines. Relative to the preceding
-resident engine with streaming RMS but fixed Softmax timing (39.322 us), the
-new resident path takes 29.798 us, about 24.2% less modeled time. The 33 Softmax
-operations take 805 cycles rather than 10329. Each of the 20 width-32 RMS
-operations still takes 26 cycles, totaling 520. Maximum reference error is
-2.3842e-6. This compares assumed architecture schedules, not measured hardware.
-The predicted next token is ID 26 in both paths. CPU times are independent
-measurements and vary between runs; the CPU algorithm is identical in both modes.
-The two CPU timing values do not represent an architecture change to the CPU.
+The regenerated baseline/resident/fusion/precision reports and
+`model/optimization_history` chart use the restored latencies. At 1 GHz,
+baseline takes 58,659 cycles, resident weights take 57,822, fused FP32 takes
+57,446, and mixed BF16 takes 57,318. The older 29-30 us entries in
+`history.txt` remain historical; they must not be used for current speedups.
 Array-port read bytes include dynamic Attention K/V data as well as model
 parameters. They are not the entire model's DRAM traffic (which also includes
 embeddings, intermediate reads and writes).
@@ -138,15 +137,15 @@ Accelerator time is modeled at 1 GHz and includes tensor reads, intermediate
 writes, transfers, bank loading and final writes, plus completion drain. Array
 compute now uses 8 MAC lanes with one reduction step per output tile per cycle.
 The model performed 87296 MACs in 11660 compute cycles, including output scaling
-and pipeline overhead. RMS follows the new finite pipeline schedule; scalar
-inverse-unit and FP pipeline latencies are assumed. Softmax uses an 8-lane max
+and pipeline overhead. RMS keeps the original 951-cycle minimum while its active
+work follows the finite pipeline schedule. Softmax uses an 8-lane max
 tree, four pipelined exponent lanes, a sum tree, and 8-lane normalization. The
 exponent scratch buffer costs 8 KiB; extra SFUs, trees and registers cost area
 and power, and multi-lane buffer bandwidth is assumed. Exact host std::exp is
 delayed by an assumed 8-cycle latency, not replaced by a hardware approximation.
-Tree reduction/shared reciprocal slightly changes rounding. Larger dimensions
-take more cycles: 2048 elements require 1045 cycles, exceeding the former fixed
-313-cycle placeholder. Detailed schedules are in Core/VectorUnit/README.md.
+Tree reduction/shared reciprocal slightly changes rounding. The original
+Softmax timing is `69*ceil(dim/128)+244`: four elements take 313 cycles,
+and 2048 take 1348 cycles. Detailed schedules are in Core/VectorUnit/README.md.
 These results are not validated hardware speedups. Full-model performance is
 also limited by vector operations and intermediate transfers.
 

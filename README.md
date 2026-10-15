@@ -10,6 +10,9 @@ Let's have fun designing your own hardware by simulator !!!
 ## Current Architecture
 The current architecture is made during CBI project. This may be the basline of other projects !!!
 
+For the gem5 CPU baseline, teammate setup, and running other models, see
+[CPU.md](CPU.md).
+
 ## Build and Run MLP Examples
 
 The active SystemC simulator is in `new_code`. On Ubuntu / WSL, install a
