@@ -4,7 +4,8 @@
 
 使用 gem5 官方開源專案的 **v25.1.0.0**，固定 commit
 `7a2b0e413d06c5ce7097104abef3b1d9eaabca91`。
-原始碼與完成編譯後的執行檔位於專案內 `tools/gem5`。
+安裝腳本將官方原始碼留在 WSL 的建置快取，並將執行檔與工作負載所需的
+標頭／ROI 標記組語檔複製到專案內（Git 忽略的）`tools/gem5`。
 gem5 是電腦架構模擬器；此處選用其中的 **X86O3CPU** 作為 CPU 基準。
 
 O3CPU 是可設定的亂序執行 CPU 模型。官方說明指出，其設計概念部分參考
@@ -124,7 +125,8 @@ bash tools/gem5_cpu/build_local.sh
 ```
 
 編譯暫存放在 WSL 的 `~/.cache/codex-builds/llm-accelerator-gem5-v25.1`，
-完成後將執行檔複製回專案內 `tools/gem5/build/X86/gem5.opt`。
+完成後將執行檔複製回專案內 `tools/gem5/build/X86/gem5.opt`，
+並複製編譯 CPU 工作負載需要的 `include/gem5` 與 `m5op.S`。
 建置依賴已安裝在 WSL Ubuntu：
 `build-essential scons python3-dev zlib1g-dev libgoogle-perftools-dev pkg-config m4 libpng-dev`。
 
