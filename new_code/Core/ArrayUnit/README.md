@@ -31,6 +31,12 @@ only explicit LOAD/REUSE enforces resident capacity. Large legacy workloads are
 not claimed to fit physical SRAM. Bare legacy commands remain decodable for
 scheduling tests but executing them without a weight request raises an error.
 
+The one-core MLP runner's optional `--bounded` mode instead bounds legacy IS/OS
+FP32 fetches to the 16 KiB bank. It splits each row-major weight matrix into
+contiguous row tiles, fetches and fills one tile at a time, and accumulates
+partial outputs across tiles. Input and output vectors are limited to 4 KiB
+each. Other runners retain the compatibility behavior above.
+
 ## State and Scheduling
 
 - Before LOAD: invalid; REUSE raises an error.

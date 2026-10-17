@@ -156,3 +156,53 @@ tools/gem5/build/X86/gem5.opt --outdir=tools/gem5_cpu/m5out-my-cpu-model \
 - 原始硬體延遲已補回目前完整 Transformer 加速器：RMSNorm 至少 951 cycles，短 Softmax 至少 313 cycles。請勿再使用舊的 29–30 µs 優化圖；最新數據見 [`model/optimization_history/README.md`](model/optimization_history/README.md)。
 
 請 AI 協助新模型時，先閱讀本檔、`tools/gem5_cpu/run_cpu.py`、`tools/gem5_cpu/cpu_transformer.cpp`、`new_code/examples/transformer/cpu_model.h` 和目標模型的資料格式。先判斷新模型可否沿用現有運算圖；若不能，實作新的 Linux x86-64 CPU forward 與獨立驗證。保持 ROI 只包住欲比較的計算，確認兩邊時脈和輸出正確，再報週期與比較限制。
+# MLP steady-forward CPU profile (2026-10-17)
+
+For MLP models, `run.py` now defaults to `--cpu-profile steady`. This is a
+**forward-only, batch-size-1** workload, not backpropagation or a training step.
+It loads weights once, preallocates intermediate vectors, warms up with two
+forwards, then measures three forwards in one gem5 ROI. The reported CPU
+cycles/time are **per forward** (ROI total divided by three). The illustrative
+CPU model adds a 2 MiB L2 cache to the 32 KiB L1 caches; memory remains
+SimpleMemory at 50 ns and 25.6 GiB/s. These parameters are not calibrated to
+a specific manufactured CPU.
+
+```bash
+python3 run.py --model mlp_512_512_128_20 --backend both --cpu-profile steady
+python3 run.py --model mlp_512_512_128_20 --backend cpu --cpu-profile cold
+```
+
+`cold` runs one forward without warmup or L2 but still preallocates
+intermediates. The prior original guest result stays in its unsuffixed
+`m5out-mlp-<model>-<cpu>/` directory. New profile results are saved separately
+as `m5out-mlp-<model>-<cpu>-steady-l2-2MiB/` or `-cold-l2-none/`. The CPU profile includes no
+backward pass, optimizer, or parameter updates; do not compare its time to a
+full training step. The SystemC accelerator also remains a forward-only model
+with uncalibrated memory timing.
+
+## Bounded one-core MLP comparison
+
+The interactive launcher uses a capacity-bounded SystemC profile for one-core
+MLP. It repeats the same batch-1 forward pass twice as warmup and measures
+the following three passes, matching the gem5 CPU iteration counts. The
+accelerator has a 16 KiB FP32 weight bank, 4 KiB input scratch and 4 KiB output
+scratch. A matrix is read in contiguous row tiles no larger than the bank,
+with modeled transfer, bank fill and eight-lane MAC cycles on every tile.
+The largest bundled MLP (`1024 -> 512 -> 256 -> 128 -> 20`) needs 169 weight
+requests per forward. Its external memory uses the same *per-request* 50 ns
+base delay and 25.6 GiB/s bandwidth setting as gem5 SimpleMemory at 1 GHz.
+This is a declared assumption, not a calibrated memory controller or an
+equivalent cache hierarchy.
+
+```bash
+python3 run.py --model mlp_1024_512_256_128_20 --backend both --cores 1 --cpu-l2 2MiB
+python3 run.py --model mlp_1024_512_256_128_20 --backend both --cores 1 --cpu-l2 4MiB
+```
+
+The CPU result is under
+`tools/gem5_cpu/m5out-mlp-<model>-o3-steady-l2-<size>/run_metadata.json`;
+the accelerator result is `.runs/<model>/bounded_1core/comparison.json`. These
+paths preserve historical `model/<model>/comparison.json`. Report both CPU L2
+sizes alongside any ratio: the 2.77 MB largest model exceeds 2 MiB L2 but
+fits 4 MiB L2. The gem5 O3 CPU is an educational model without named-chip
+calibration. Four-core MLP and Transformer runs do not use this profile.

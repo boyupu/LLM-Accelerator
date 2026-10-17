@@ -5,7 +5,8 @@
 #include <cmath>
 
 template <typename T>
-ArrayUnit<T>::ArrayUnit(sc_module_name name, const int id) : sc_module(name), id_(id) {
+ArrayUnit<T>::ArrayUnit(sc_module_name name, const int id, bool bounded_mlp)
+    : sc_module(name), id_(id), bounded_mlp_(bounded_mlp) {
     weight_buffer.value.reserve(LLM_SIM_ARRAY::RESIDENT_WEIGHT_ELEMENTS);
     SC_THREAD(run);
     sensitive << clk.pos();
@@ -39,9 +40,19 @@ void ArrayUnit<T>::run() {
             inst_ptr->mode != LLM_SIM_INST::ArrayInst_t::OS)
             throw std::runtime_error("BF16 supports IS/OS projections only");
         const auto action = inst_ptr->weight_action;
+        if (bounded_mlp_ && (static_cast<size_t>(inst_ptr->row) * sizeof(T) > 4096 ||
+                             static_cast<size_t>(inst_ptr->col) * sizeof(T) > 4096))
+            throw std::runtime_error("ArrayUnit: MLP input/output exceeds 4 KiB scratch capacity");
         LLM_SIM_DATA::Data_t<T> streamed_weight;
         const LLM_SIM_DATA::Data_t<T>* weights = &weight_buffer;
-        if (action == Action::REUSE) {
+        if (bounded_mlp_ && action == Action::FETCH_AND_COMPUTE) {
+            auto input = in_buf_in.read();
+            if (!input || input->value.size() < static_cast<size_t>(inst_ptr->row))
+                throw std::runtime_error("ArrayUnit: insufficient input data");
+            resident_valid_ = false;
+            auto result = execute_bounded(inst_ptr, *input);
+            out_buf_out.write(std::make_shared<LLM_SIM_DATA::Data_t<T>>(std::move(result)));
+        } else if (action == Action::REUSE) {
             if (!resident_valid_)
                 throw std::runtime_error("ArrayUnit: REUSE requires a prior LOAD");
             if (resident_rows_ != inst_ptr->row || resident_cols_ != inst_ptr->col || resident_bf16_ != inst_ptr->bf16)
@@ -74,6 +85,8 @@ void ArrayUnit<T>::run() {
                 const auto fill_cycles = (elements * element_bytes + LLM_SIM_ARRAY::RESIDENT_WRITE_BYTES_PER_CYCLE - 1)
                     / LLM_SIM_ARRAY::RESIDENT_WRITE_BYTES_PER_CYCLE;
                 wait(static_cast<int>(LLM_SIM_ARRAY::WEIGHT_BUF_OVERHEAD + fill_cycles));
+                weight_bank_fill_cycles_ += LLM_SIM_ARRAY::WEIGHT_BUF_OVERHEAD + fill_cycles;
+                peak_weight_bank_bytes_ = std::max(peak_weight_bank_bytes_, elements * element_bytes);
                 resident_valid_ = true;
             } else {
                 // Compatibility path: old instructions still fetch and compute once.
@@ -81,7 +94,7 @@ void ArrayUnit<T>::run() {
                 weights = &streamed_weight;
             }
         }
-        if (action != Action::LOAD_ONLY) {
+        if (action != Action::LOAD_ONLY && !(bounded_mlp_ && action == Action::FETCH_AND_COMPUTE)) {
             auto input = in_buf_in.read();
             if (!input || input->value.size() < static_cast<size_t>(inst_ptr->row))
                 throw std::runtime_error("ArrayUnit: insufficient input data");
@@ -94,6 +107,68 @@ void ArrayUnit<T>::run() {
         busy_off.busy = false;
         array_busy.write(std::make_shared<LLM_SIM_BUSY::ArrayBusy_t>(busy_off));
     }
+}
+
+template <typename T>
+LLM_SIM_DATA::Data_t<T> ArrayUnit<T>::execute_bounded(
+    const LLM_SIM_INST::ArrayInstPtr_t& inst, const LLM_SIM_DATA::Data_t<T>& input) {
+    using Mode = LLM_SIM_INST::ArrayInst_t;
+    if (inst->mode != Mode::IS && inst->mode != Mode::OS)
+        throw std::runtime_error("ArrayUnit: bounded MLP supports IS/OS projections only");
+    if (inst->bf16)
+        throw std::runtime_error("ArrayUnit: bounded MLP currently supports FP32 only");
+    const size_t rows = inst->row, cols = inst->col;
+    const size_t total_bytes = rows * cols * sizeof(T);
+    auto original = packet_req(*inst);
+    if (!original || !original->addr_ptr || !original->is_read || original->bf16 ||
+        original->addr_ptr->size_bytes != total_bytes)
+        throw std::runtime_error("ArrayUnit: invalid bounded weight request");
+    const size_t tile_rows = LLM_SIM_ARRAY::RESIDENT_WEIGHT_BYTES / (cols * sizeof(T));
+    if (tile_rows == 0)
+        throw std::runtime_error("ArrayUnit: one weight row exceeds 16 KiB bank");
+    LLM_SIM_DATA::Data_t<T> result;
+    result.value.assign(cols, T{});
+    result.size_ = {inst->col};
+    for (size_t first_row = 0; first_row < rows; first_row += tile_rows) {
+        const size_t count = std::min(tile_rows, rows - first_row);
+        const size_t bytes = count * cols * sizeof(T);
+        auto address = std::make_shared<LLM_SIM_DRAM::DRAMAddr_t>(
+            original->addr_ptr->file_path,
+            original->addr_ptr->offset_bytes + first_row * cols * sizeof(T), bytes);
+        auto request = std::make_shared<LLM_SIM_DRAM::Req_t>(address, count * cols, true);
+        request->tid = original->tid;
+        dram_req_out.write(request);
+        while (weight_buf_in.num_available() == 0) wait();
+        auto packet = weight_buf_in.read();
+        if (!packet || packet->value.size() != count * cols || !packet->packed_bf16.empty())
+            throw std::runtime_error("ArrayUnit: bounded weight tile has incorrect size");
+        weight_buffer.value = std::move(packet->value);
+        weight_buffer.packed_bf16.clear();
+        ++weight_read_requests_;
+        weight_read_bytes_ += bytes;
+        peak_weight_bank_bytes_ = std::max(peak_weight_bank_bytes_, bytes);
+        const size_t fill = LLM_SIM_ARRAY::WEIGHT_BUF_OVERHEAD +
+            (bytes + LLM_SIM_ARRAY::RESIDENT_WRITE_BYTES_PER_CYCLE - 1) /
+                LLM_SIM_ARRAY::RESIDENT_WRITE_BYTES_PER_CYCLE;
+        wait(static_cast<int>(fill));
+        weight_bank_fill_cycles_ += fill;
+        for (size_t base = 0; base < cols; base += LLM_SIM_ARRAY::MAC_LANES) {
+            const size_t valid = std::min(LLM_SIM_ARRAY::MAC_LANES, cols - base);
+            for (size_t local_row = 0; local_row < count; ++local_row) {
+                for (size_t lane = 0; lane < valid; ++lane)
+                    result.value[base + lane] += input.value[first_row + local_row] *
+                        weight_buffer.value[local_row * cols + base + lane];
+                mac_operations_ += valid;
+                ++active_mac_cycles_;
+                ++compute_cycles_;
+                wait();
+            }
+            ++output_tiles_;
+        }
+    }
+    wait(static_cast<int>(LLM_SIM_ARRAY::COMPUTE_PIPELINE_CYCLES));
+    compute_cycles_ += LLM_SIM_ARRAY::COMPUTE_PIPELINE_CYCLES;
+    return result;
 }
 
 template <typename T>

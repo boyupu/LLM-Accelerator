@@ -16,13 +16,23 @@
 #include "utils/Req.h"
 #include "utils/busyState.h"
 
+namespace LLM_SIM_DRAM {
+struct TimingConfig {
+    bool comparable_memory = false;
+    uint64_t base_cycles = 5;
+    // 25.6 GiB/s at 1 GHz, matching the gem5 SimpleMemory setting.
+    double bytes_per_cycle = 25.6 * 1024 * 1024 * 1024 / 1e9;
+};
+}
+
 template <typename T>
 class DRAMSim : public sc_module {
 public:
     SC_HAS_PROCESS(DRAMSim);
 
     DRAMSim(sc_module_name name, DataManager<T>* data_manager,
-            const int num_src = LLM_SIM_DRAM::NUM_SRC);
+            const int num_src = LLM_SIM_DRAM::NUM_SRC,
+            LLM_SIM_DRAM::TimingConfig timing = {});
 
     // ---- IO ports ----
     sc_in_clk                                              clk;
@@ -34,6 +44,7 @@ private:
     const int        NUM_SRC_;
     DataManager<T>*  data_manager_;
     uint64_t         cycle_count_;
+    LLM_SIM_DRAM::TimingConfig timing_;
 
     // ---- priority-queue entry ----
     struct PendingReq {

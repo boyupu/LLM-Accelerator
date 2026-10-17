@@ -297,24 +297,17 @@ void MainCtrl::updateLocalBusy(const BaseInstPtr_t& inst, PortPair_t& pair) cons
 // (hazard or no free port) stalls the entire cycle — no out-of-order issue.
 // ─────────────────────────────────────────────────────────────────────────────
 void MainCtrl::run() {
-    // ── Phase 1: load instructions from file ────────────────────────────────
-    {
-        std::ifstream ifs(inst_file_path_);
-        if (!ifs.is_open()) {
-            SC_REPORT_ERROR("MainCtrl", ("Cannot open instruction file: " + inst_file_path_).c_str());
-            return;
-        }
-        std::string line;
-        while (std::getline(ifs, line)) {
-            // Skip blank lines and comment lines starting with '#'
-            if (line.empty() || line[0] == '#') continue;
-            BaseInstPtr_t inst = decoder_->decode(line);
-            if (inst) {
-                inst_queue_.push_back(std::move(inst));
-            } else {
-                SC_REPORT_WARNING("MainCtrl", ("Cannot decode line: " + line).c_str());
-            }
-        }
+    while (true) {
+    if (!execution_requested_) wait(start_event_);
+    execution_requested_ = false;
+    dispatch_complete_ = false;
+    inst_queue_.clear();
+    // ── Phase 1: use the controller's predecoded local plan or legacy file ──
+    if (plan_phase_requested_) {
+        inst_queue_ = planned_programs_.at(requested_plan_phase_);
+        plan_phase_requested_ = false;
+    } else {
+        inst_queue_ = readInstructions(inst_file_path_, false);
     }
 
     // ── Phase 2: dispatch loop ───────────────────────────────────────────────
@@ -379,4 +372,86 @@ void MainCtrl::run() {
         }
     }
     dispatch_complete_ = true;
+    }
+}
+
+void MainCtrl::loadInstructions(const std::string& path) {
+    if (plan_loaded_)
+        throw std::logic_error("MainCtrl: an execution plan owns the instruction stream");
+    if (!dispatch_complete_ || execution_requested_) {
+        SC_REPORT_ERROR("MainCtrl", "Cannot replace instructions during an active phase");
+        return;
+    }
+    inst_file_path_ = path;
+}
+
+void MainCtrl::startExecution() {
+    if (plan_loaded_)
+        throw std::logic_error("MainCtrl: use startNextPlanPhase for a compiled plan");
+    if (!dispatch_complete_ || execution_requested_) {
+        SC_REPORT_ERROR("MainCtrl", "Cannot start another active phase");
+        return;
+    }
+    execution_requested_ = true;
+    dispatch_complete_ = false;
+    start_event_.notify(SC_ZERO_TIME);
+}
+
+std::vector<BaseInstPtr_t> MainCtrl::readInstructions(const std::string& path, bool strict) {
+    std::ifstream input(path);
+    if (!input) throw std::runtime_error("Cannot open instruction file: " + path);
+    std::vector<BaseInstPtr_t> result;
+    std::string line;
+    size_t line_number = 0;
+    while (std::getline(input, line)) {
+        ++line_number;
+        const auto begin = line.find_first_not_of(" \t\r");
+        if (begin == std::string::npos || line[begin] == '#') continue;
+        auto inst = decoder_->decode(line);
+        if (inst) result.push_back(std::move(inst));
+        else if (strict)
+            throw std::runtime_error(path + ":" + std::to_string(line_number) + ": invalid planned instruction");
+        else SC_REPORT_WARNING("MainCtrl", ("Cannot decode line: " + line).c_str());
+    }
+    return result;
+}
+
+void MainCtrl::loadExecutionPlan(const std::string& path, size_t core_id) {
+    if (!dispatch_complete_ || execution_requested_ ||
+        (plan_loaded_ && next_plan_phase_ != planPhaseCount()))
+        throw std::logic_error("MainCtrl: cannot replace an active instruction stream or unfinished plan");
+    auto plan = LLM_SIM_MAINCTRL::readExecutionPlan(path);
+    if (core_id >= plan.physical_cores)
+        throw std::invalid_argument("MainCtrl: core ID is outside the execution plan");
+    std::vector<std::vector<BaseInstPtr_t>> programs(plan.phases.size());
+    for (size_t index = 0; index < plan.phases.size(); ++index) {
+        for (const auto& [participant, file] : plan.phases[index].files) {
+            if (participant != core_id) continue;
+            programs[index] = readInstructions(file, true);
+            // Validate NoC source IDs against the physical core running them.
+            for (const auto& inst : programs[index]) {
+                if (inst->getType() == InstType_t::NOC &&
+                    std::static_pointer_cast<LLM_SIM_INST::NoCInst_t>(inst)->src_id != static_cast<int>(core_id))
+                    throw std::invalid_argument("MainCtrl: planned NoC sender does not match this core");
+            }
+        }
+    }
+    // Publish only after all of this core's programs have decoded successfully.
+    compiled_plan_ = std::move(plan);
+    planned_programs_ = std::move(programs);
+    next_plan_phase_ = 0;
+    plan_phase_requested_ = false;
+    plan_loaded_ = true;
+}
+
+void MainCtrl::startNextPlanPhase() {
+    if (!plan_loaded_ || next_plan_phase_ >= planned_programs_.size())
+        throw std::logic_error("MainCtrl: no next execution-plan phase");
+    if (!dispatch_complete_ || execution_requested_)
+        throw std::logic_error("MainCtrl: previous phase has not finished dispatching");
+    requested_plan_phase_ = next_plan_phase_++;
+    plan_phase_requested_ = true;
+    execution_requested_ = true;
+    dispatch_complete_ = false;
+    start_event_.notify(SC_ZERO_TIME);
 }
