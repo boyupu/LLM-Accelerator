@@ -41,3 +41,4 @@ model/full_transformer_*/*_run.log
 /tools/gem5_cpu/m5out*/
 /tools/gem5_cpu/bin/
 /tools/gem5_cpu/build.log
+/.runs/

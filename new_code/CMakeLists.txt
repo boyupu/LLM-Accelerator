@@ -75,6 +75,13 @@ target_compile_definitions(run_mlp PRIVATE
 set_target_properties(run_mlp PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
+add_executable(run_mlp_4core_noc examples/mlp_4core_noc/run_mlp_4core_noc.cpp)
+target_link_libraries(run_mlp_4core_noc PRIVATE core_lib noc_sim_lib Threads::Threads)
+target_compile_definitions(run_mlp_4core_noc PRIVATE
+    MLP_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples/mlp_4core_noc")
+set_target_properties(run_mlp_4core_noc PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
 add_executable(run_cnn examples/cnn/run_cnn.cpp)
 target_link_libraries(run_cnn PRIVATE core_lib Threads::Threads)
 target_compile_definitions(run_cnn PRIVATE

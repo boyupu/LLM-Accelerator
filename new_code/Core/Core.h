@@ -43,8 +43,19 @@ class Core : public sc_module {
 public:
     SC_HAS_PROCESS(Core);
 
-    Core(sc_module_name name, const std::string& inst_file, int router_id = 0);
+    Core(sc_module_name name, const std::string& inst_file, int router_id = 0,
+         bool bounded_mlp = false, LLM_SIM_DRAM::TimingConfig dram_timing = {});
     ~Core();
+
+    // A physical core can dispatch another instruction phase after the
+    // previous phase has drained. Used by the four-core MLP runner.
+    void loadInstructions(const std::string& path) { main_ctrl->loadInstructions(path); }
+    void startExecution() { main_ctrl->startExecution(); }
+    bool dispatchComplete() const { return main_ctrl->dispatchComplete(); }
+    void loadExecutionPlan(const std::string& path, size_t core_id) { main_ctrl->loadExecutionPlan(path, core_id); }
+    void startNextPlanPhase() { main_ctrl->startNextPlanPhase(); }
+    size_t nextPlanPhase() const { return main_ctrl->nextPlanPhase(); }
+    bool planDispatchComplete() const { return main_ctrl->planDispatchComplete(); }
 
     // ── Clock ──────────────────────────────────────────────────────────────
     sc_in_clk clk;

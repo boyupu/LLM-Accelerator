@@ -1,14 +1,17 @@
 #include "DRAM_sim/DRAMSim.h"
+#include <cmath>
 
 // ---------------------------------------------------------------------------
 // Constructor
 // ---------------------------------------------------------------------------
 template <typename T>
-DRAMSim<T>::DRAMSim(sc_module_name name, DataManager<T>* data_manager, const int num_src)
+DRAMSim<T>::DRAMSim(sc_module_name name, DataManager<T>* data_manager, const int num_src,
+                    LLM_SIM_DRAM::TimingConfig timing)
     : sc_module(name)
     , NUM_SRC_(num_src)
     , data_manager_(data_manager)
     , cycle_count_(0)
+    , timing_(timing)
 {
     // initialise port vectors
     req_port  .init(NUM_SRC_);
@@ -84,7 +87,7 @@ void DRAMSim<T>::insert_sorted(std::deque<PendingReq>& q, const PendingReq& pr) 
 // ---------------------------------------------------------------------------
 template <typename T>
 uint64_t DRAMSim<T>::get_dram_latency() const {
-    return 5;
+    return timing_.comparable_memory ? timing_.base_cycles : 5;
 }
 
 // ---------------------------------------------------------------------------
@@ -163,10 +166,12 @@ void DRAMSim<T>::do_read(const PendingReq& pr) {
     else data_ptr->value = data_manager_->read_data(pr.req->addr_ptr);
 
     // 2. Model DRAM access latency: base + transfer time
-    const uint64_t latency = get_dram_latency()
-                           + (pr.req->bf16 ? data_ptr->packed_bf16.size() * sizeof(uint16_t)
-                                           : data_ptr->value.size() * sizeof(T))
-                             / (static_cast<uint64_t>(LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH) * sizeof(T));
+    const size_t bytes = pr.req->bf16 ? data_ptr->packed_bf16.size() * sizeof(uint16_t)
+                                      : data_ptr->value.size() * sizeof(T);
+    const uint64_t transfer = timing_.comparable_memory
+        ? static_cast<uint64_t>(std::ceil(bytes / timing_.bytes_per_cycle))
+        : bytes / (static_cast<uint64_t>(LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH) * sizeof(T));
+    const uint64_t latency = get_dram_latency() + transfer;
     for (uint64_t c = 0; c < latency; ++c)
         wait(clk.posedge_event());
 
@@ -192,9 +197,11 @@ void DRAMSim<T>::do_write(const PendingReq& pr) {
         wait(clk.posedge_event());
 
     // 2. Model DRAM write latency: base + transfer time
-    const uint64_t latency = get_dram_latency()
-                           + static_cast<uint64_t>(data_ptr->value.size())
-                             / static_cast<uint64_t>(LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH);
+    const size_t bytes = data_ptr->value.size() * sizeof(T);
+    const uint64_t transfer = timing_.comparable_memory
+        ? static_cast<uint64_t>(std::ceil(bytes / timing_.bytes_per_cycle))
+        : static_cast<uint64_t>(data_ptr->value.size()) / LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH;
+    const uint64_t latency = get_dram_latency() + transfer;
     for (uint64_t c = 0; c < latency; ++c)
         wait(clk.posedge_event());
 
