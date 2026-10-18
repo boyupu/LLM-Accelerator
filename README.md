@@ -35,12 +35,12 @@ hardware latencies and do not establish real hardware speedup.
 
 ## Model Comparison Suite
 
-Seven synthetic float32 models are available in the repository's `model/`
-directory, covering different widths, depths, and a linear activation control.
-See [model comparison results](model/README.md) for measured CPU time and
-modeled accelerator time. Each model includes weights, instructions and
-numerical reference results. To regenerate exports and rerun all models from
-the repository root in WSL:
+Eleven synthetic float32 MLP models are available in the repository's `model/`
+directory, covering different widths, depths, uneven shards, and a linear
+activation control. See the [model catalogue](model/README.md) and
+[four-core profiling workflow](RUN.md). Each model includes weights,
+instructions and numerical reference results. The following command regenerates
+and benchmarks the original seven-model, single-core suite from WSL:
 
 ```bash
 python3 new_code/examples/mlp/run_suite.py
@@ -48,6 +48,12 @@ python3 new_code/examples/mlp/run_suite.py
 
 The suite reuses existing model weights and saves CSV/JSON summaries. The
 CPU/model time ratio is not a validated hardware speedup measurement.
+
+MLP is the current development focus. CNN, Attention, QKV weight-reuse and
+Transformer model directories have been removed from the tracked model suite;
+their generators and runners remain available. The examples below require
+regenerating their model assets first. Existing aggregate timing files are
+historical records, not measurements of the current bounded four-core path.
 
 ## CNN Example
 
@@ -64,7 +70,7 @@ cmake --build new_code/build --target run_cnn -j2
 ```
 
 
-Se [CNN model and timing details](model/cnn_64_64_3_conv3_16/README.md).
+The generator recreates the CNN model assets when this example is needed again.
 
 ## Transformer Attention Example
 
@@ -79,7 +85,6 @@ cmake --build new_code/build --target run_attention -j2
 ./new_code/build/bin/run_attention
 ```
 
-See [attention scope, timings and validation](model/transformer_attention_16_32/README.md).
 This segment uses precomputed Q/K/V and does not execute a full Transformer.
 
 To compare 16, 128, 512 and 2048 cached tokens with head dimension 32:
@@ -103,8 +108,7 @@ cmake --build new_code/build --target run_weight_reuse -j2
 python3 new_code/examples/transformer/compare_weight_reuse.py
 ```
 
-See [Core architecture specification](new_code/Core/ArrayUnit/README.md) and
-[controlled weight reuse results](model/qkv_weight_reuse_32_96_8/comparison.md).
+See the [Core architecture specification](new_code/Core/ArrayUnit/README.md).
 This change is demonstrated with repeated QKV projections; full-block
 generators still use legacy commands.
 
@@ -123,8 +127,7 @@ cmake --build new_code/build --target run_full_transformer -j2
 python3 new_code/examples/transformer/compare_full.py
 ```
 
-See [full model architecture and verification](model/full_transformer_2l_4h_32d/README.md)
-and [baseline/resident comparison](model/full_transformer_2l_4h_32d/comparison.md).
+See [CPU setup and model generation](CPU.md) for the retained Transformer workflow.
 The earlier block generator remains a legacy baseline; this new model integrates
 LOAD/REUSE, and RMS_NORM retains compatibility with old RMS commands.
 

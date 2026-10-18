@@ -566,6 +566,7 @@ int sc_main(int argc, char* argv[])
         std::filesystem::current_path(
             folder
         );
+        std::filesystem::remove("comparison_4core.json");
 
 
         // ----------------------------------------------------
@@ -705,25 +706,25 @@ int sc_main(int argc, char* argv[])
         Core<float> core0(
             "core0",
             first_instruction[0],
-            0
+            0, true
         );
 
         Core<float> core1(
             "core1",
             first_instruction[1],
-            1
+            1, true
         );
 
         Core<float> core2(
             "core2",
             first_instruction[2],
-            2
+            2, true
         );
 
         Core<float> core3(
             "core3",
             first_instruction[3],
-            3
+            3, true
         );
 
         core0.clk(clk);
@@ -1211,6 +1212,11 @@ int sc_main(int argc, char* argv[])
         // ====================================================
 
         std::ostringstream report;
+        report << "Array memory per core: " << LLM_SIM_ARRAY::RESIDENT_WEIGHT_BYTES
+               << " B weight bank, " << LLM_SIM_ARRAY::MLP_INPUT_SCRATCH_BYTES
+               << " B input scratch, " << LLM_SIM_ARRAY::MLP_OUTPUT_SCRATCH_BYTES
+               << " B output scratch; oversized weights use row tiles.\n"
+               << "DRAM timing remains legacy and independent per core.\n";
 
         report
             << std::fixed
@@ -1331,6 +1337,24 @@ int sc_main(int argc, char* argv[])
 
         metrics << std::setprecision(17) << "{\n";
         writePlanMetrics(metrics, execution_plan, phase_timings);
+        metrics << "  \"memory_profile\": \"bounded-array-v2\",\n"
+                << "  \"weight_bank_bytes_per_core\": " << LLM_SIM_ARRAY::RESIDENT_WEIGHT_BYTES << ",\n"
+                << "  \"input_scratch_bytes_per_core\": " << LLM_SIM_ARRAY::MLP_INPUT_SCRATCH_BYTES << ",\n"
+                << "  \"output_scratch_bytes_per_core\": " << LLM_SIM_ARRAY::MLP_OUTPUT_SCRATCH_BYTES << ",\n"
+                << "  \"dram_profile\": \"legacy-independent-per-core\",\n"
+                << "  \"core_memory\": [";
+        for (size_t index = 0; index < cores.size(); ++index) {
+            if (index) metrics << ',';
+            const auto* array = cores[index]->array_unit;
+            metrics << "{\"core\":" << index
+                    << ",\"peak_weight_bank_bytes\":" << array->peakWeightBankBytes()
+                    << ",\"peak_input_scratch_bytes\":" << array->peakInputScratchBytes()
+                    << ",\"peak_output_scratch_bytes\":" << array->peakOutputScratchBytes()
+                    << ",\"weight_read_requests\":" << array->weightReadRequests()
+                    << ",\"weight_read_bytes\":" << array->weightReadBytes()
+                    << ",\"weight_bank_fill_cycles\":" << array->weightBankFillCycles() << '}';
+        }
+        metrics << "],\n";
         metrics
             << std::setprecision(17)
 

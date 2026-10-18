@@ -10,6 +10,8 @@ namespace LLM_SIM_ARRAY {
     constexpr int WEIGHT_BUF_OVERHEAD = 5;
     constexpr int WEIGHT_BUF_BANDWIDTH = 1024 / DATA_SIZE;
     constexpr std::size_t RESIDENT_WEIGHT_ELEMENTS = 4096; // 16 KiB for float32
+    constexpr std::size_t MLP_INPUT_SCRATCH_BYTES = 4096;
+    constexpr std::size_t MLP_OUTPUT_SCRATCH_BYTES = 4096;
     constexpr std::size_t RESIDENT_WEIGHT_BYTES = RESIDENT_WEIGHT_ELEMENTS * sizeof(float);
     constexpr std::size_t RESIDENT_WRITE_BYTES_PER_CYCLE = 64 * sizeof(float);
     constexpr std::size_t BF16_CONVERT_LANES = 8;

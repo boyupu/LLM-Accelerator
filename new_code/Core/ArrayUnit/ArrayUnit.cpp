@@ -40,8 +40,8 @@ void ArrayUnit<T>::run() {
             inst_ptr->mode != LLM_SIM_INST::ArrayInst_t::OS)
             throw std::runtime_error("BF16 supports IS/OS projections only");
         const auto action = inst_ptr->weight_action;
-        if (bounded_mlp_ && (static_cast<size_t>(inst_ptr->row) * sizeof(T) > 4096 ||
-                             static_cast<size_t>(inst_ptr->col) * sizeof(T) > 4096))
+        if (bounded_mlp_ && (static_cast<size_t>(inst_ptr->row) > LLM_SIM_ARRAY::MLP_INPUT_SCRATCH_BYTES / sizeof(T) ||
+                             static_cast<size_t>(inst_ptr->col) > LLM_SIM_ARRAY::MLP_OUTPUT_SCRATCH_BYTES / sizeof(T)))
             throw std::runtime_error("ArrayUnit: MLP input/output exceeds 4 KiB scratch capacity");
         LLM_SIM_DATA::Data_t<T> streamed_weight;
         const LLM_SIM_DATA::Data_t<T>* weights = &weight_buffer;
@@ -49,8 +49,12 @@ void ArrayUnit<T>::run() {
             auto input = in_buf_in.read();
             if (!input || input->value.size() < static_cast<size_t>(inst_ptr->row))
                 throw std::runtime_error("ArrayUnit: insufficient input data");
+            if (input->value.size() > LLM_SIM_ARRAY::MLP_INPUT_SCRATCH_BYTES / sizeof(T))
+                throw std::runtime_error("ArrayUnit: MLP input buffer exceeds scratch capacity");
+            peak_input_scratch_bytes_ = std::max(peak_input_scratch_bytes_, input->value.size() * sizeof(T));
             resident_valid_ = false;
             auto result = execute_bounded(inst_ptr, *input);
+            peak_output_scratch_bytes_ = std::max(peak_output_scratch_bytes_, result.value.size() * sizeof(T));
             out_buf_out.write(std::make_shared<LLM_SIM_DATA::Data_t<T>>(std::move(result)));
         } else if (action == Action::REUSE) {
             if (!resident_valid_)
@@ -98,7 +102,14 @@ void ArrayUnit<T>::run() {
             auto input = in_buf_in.read();
             if (!input || input->value.size() < static_cast<size_t>(inst_ptr->row))
                 throw std::runtime_error("ArrayUnit: insufficient input data");
+            if (bounded_mlp_) {
+                if (input->value.size() > LLM_SIM_ARRAY::MLP_INPUT_SCRATCH_BYTES / sizeof(T))
+                    throw std::runtime_error("ArrayUnit: MLP input buffer exceeds scratch capacity");
+                peak_input_scratch_bytes_ = std::max(peak_input_scratch_bytes_, input->value.size() * sizeof(T));
+            }
             auto result = execute_lanes(inst_ptr, *input, *weights);
+            if (bounded_mlp_)
+                peak_output_scratch_bytes_ = std::max(peak_output_scratch_bytes_, result.value.size() * sizeof(T));
             out_buf_out.write(std::make_shared<LLM_SIM_DATA::Data_t<T>>(std::move(result)));
             if (action == Action::REUSE) ++reuse_computations_;
         }

@@ -14,6 +14,8 @@ python3 run.py
 
 程式每次啟動都會掃描 `model/` 的子資料夾，依照檔案格式辨認模型，不靠資料夾名稱前綴。新增符合現有格式的模型後，下次執行選單就會自動增加。程式會依序詢問模型、CPU／加速器／兩者比較、加速器核心數，以及適用的最佳化模式。它會按需編譯 SystemC 執行器；4-core MLP 也會自動從 `model.json` 產生分割權重和各階段指令。產物放在 `.runs/`，不會覆寫原始模型。
 
+目前模型目錄聚焦於 MLP，共 11 個可執行模型。CNN、Attention、QKV 與 Transformer 的模型資料已移除；相關產生器及執行器仍保留，下列非 MLP 指令須先重新產生對應模型。
+
 選擇 **MLP、加速器、4 core** 後，會出現以下兩層選單：
 
 ```text
@@ -61,6 +63,26 @@ python3 run.py
 ```
 
 `--alpa best` 或 `--partition auto` 的產物在 `.runs/<model>/4core_plan/`；實測模式的 cost 表在 `.runs/<model>/4core_profile/profiled_costs.json`，選出計畫的正式執行結果在 `.runs/<model>/4core_profiled_plan/`。`partition_plan.json` 記錄分配與選擇成本，`comparison_4core.json` 記錄實際模擬時間及數值檢查。`--alpa off` 或 `--partition legacy` 使用原有 Gather／Broadcast。省略這些選項會進入上述選單，明確指定則跳過選單。詳見 [四核切分編譯器說明](new_code/examples/mlp_4core_noc/README.md)。
+
+本輪五個 MLP 的完整實測可在專案根目錄依序執行：
+
+```powershell
+$models = @(
+    "mlp_512_512_512_20",
+    "mlp_1024_512_256_128_20",
+    "mlp_256_1024_256_20",
+    "mlp_64_128_64_20",
+    "mlp_513_257_129_20"
+)
+foreach ($modelName in $models) {
+    .\run.ps1 --model $modelName --backend accelerator --cores 4 --alpa profile
+    if ($LASTEXITCODE -ne 0) { throw "執行失敗：$modelName" }
+}
+```
+
+`profile` 量測每層可行候選與相鄰層轉換，選出路徑後再正式執行。新模型只以公式選擇時使用 `--alpa best`。兩種模式的結果分別保留在上述目錄，不能用整批 profiling probes 的總時間當作一次推論時間。
+
+四核 MLP 現在也強制每核 Array 的 **16 KiB 權重 bank、各 4 KiB 輸入／輸出 scratch**。大權重會分塊讀取並計入時間；單核輸入／輸出超過容量的候選會略過。`core_memory` 回報各核實際峰值與讀取次數。舊的計畫及 cost 表需重新編譯／量測。DRAM 仍為每核獨立的 legacy 時序，尚未統一為共享總頻寬。
 
 | 模型 | gem5 CPU | SystemC 加速器 | 加速器 4-core |
 |---|---|---|---|

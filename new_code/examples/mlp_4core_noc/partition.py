@@ -66,8 +66,14 @@ class CostModel:
     instruction_overhead: int = 3
     phase_overhead: int = 5
     max_vector_elements: int = 2048
-    # Legacy FETCH_AND_COMPUTE streams a whole weight shard. Its host vector
-    # is not the 16 KiB LOAD/REUSE resident bank. Optional admission limit only.
+    execution_profile_version: int = 2
+    weight_bank_bytes: int = 16384
+    input_scratch_bytes: int = 4096
+    output_scratch_bytes: int = 4096
+    weight_fill_overhead: int = 5
+    weight_fill_elements_per_cycle: int = 64
+    # Optional admission limit for total shard size. Actual weight reads are
+    # tiled through weight_bank_bytes, even when the shard is much larger.
     max_weight_shard_bytes: int | None = None
 
     @classmethod
@@ -100,10 +106,19 @@ class CostModel:
             silu_latency=constant(vec, "SILU_LATENCY"),
             silu_overhead=constant(vec, "SILU_OVERHEAD"),
             max_vector_elements=constant(vec, "NUM_UNIT") * constant(vec, "BUFFER_SIZE"),
+            execution_profile_version=2,
+            weight_bank_bytes=4 * constant(array, "RESIDENT_WEIGHT_ELEMENTS"),
+            input_scratch_bytes=constant(array, "MLP_INPUT_SCRATCH_BYTES"),
+            output_scratch_bytes=constant(array, "MLP_OUTPUT_SCRATCH_BYTES"),
+            weight_fill_overhead=constant(array, "WEIGHT_BUF_OVERHEAD"),
+            weight_fill_elements_per_cycle=constant(array, "RESIDENT_WRITE_ELEMENTS_PER_CYCLE"),
         )
         if overrides:
             if not isinstance(overrides, dict) or overrides.keys() - asdict(cls()).keys():
                 raise ValueError("Cost model must be an object with known CostModel fields")
+            for field in ("execution_profile_version", "weight_bank_bytes", "input_scratch_bytes", "output_scratch_bytes"):
+                if field in overrides and overrides[field] != values[field]:
+                    raise ValueError(f"{field} must match the runtime hardware; change hardware constants and rebuild")
             values.update(overrides)
         result = cls(**values)
         for key, value in asdict(result).items():
@@ -122,9 +137,17 @@ class CostModel:
             cost = self.dma_overhead + (int(words[-2]) + self.dma_elements_per_cycle - 1) // self.dma_elements_per_cycle
         elif words[0] == "ARRAY":
             rows, cols = map(int, words[2:4])
-            cost = (self.dram_base + rows * cols // self.dram_elements_per_cycle
-                    + rows * ((cols + self.mac_lanes - 1) // self.mac_lanes)
-                    + self.array_pipeline)
+            if rows * 4 > self.input_scratch_bytes or cols * 4 > self.output_scratch_bytes:
+                raise ValueError("Array dimensions exceed per-core MLP scratch capacity")
+            tile_rows = self.weight_bank_bytes // (4 * cols)
+            if tile_rows == 0:
+                raise ValueError("A weight row cannot fit in the resident bank")
+            cost = rows * ((cols + self.mac_lanes - 1) // self.mac_lanes) + self.array_pipeline
+            for first in range(0, rows, tile_rows):
+                elements = min(tile_rows, rows - first) * cols
+                cost += (self.dram_base + elements // self.dram_elements_per_cycle
+                         + self.weight_fill_overhead
+                         + (elements + self.weight_fill_elements_per_cycle - 1) // self.weight_fill_elements_per_cycle)
         elif words[0] == "VECTOR":
             length = int(words[2])
             if words[1] == "ADD":
@@ -175,6 +198,8 @@ def feasible(model, index, strategy, cost):
             continue
         local_rows, local_cols = ((end - start, cols) if strategy.axis == "input" else (rows, end - start))
         if local_cols > cost.max_vector_elements:
+            return False
+        if 4 * local_rows > cost.input_scratch_bytes or 4 * local_cols > cost.output_scratch_bytes:
             return False
         if cost.max_weight_shard_bytes is not None and 4 * local_rows * local_cols > cost.max_weight_shard_bytes:
             return False
@@ -410,13 +435,17 @@ def lower_plan(folder, model, strategies, cost, audit, measured=None):
                 save_floats(folder / f"plan_input_c{core}.bin", model["input"][input_range[0]:input_range[1]])
             shards.append({"core": core, "input_range": input_range, "output_range": output_range,
                            "weight_bytes": len(weights) * 4,
+                           "weight_tile_rows": cost.weight_bank_bytes // (4 * (output_range[1] - output_range[0])),
+                           "weight_tiles": (input_range[1] - input_range[0] - 1) //
+                               (cost.weight_bank_bytes // (4 * (output_range[1] - output_range[0]))) + 1,
                            "partial_sum": strategy.axis == "input"})
         layers.append({"layer": number, "input_dim": rows, "output_dim": cols,
                        "strategy": strategy.axis if strategy.cores > 1 else "single",
                        "cores": strategy.cores, "name": strategy.name, "shards": shards,
                        "output_layout": "sharded" if strategy.axis == "output" and strategy.cores > 1 else "root"})
     phases += export_phases(model, strategies[-1])
-    manifest = [f"MLP_PLAN 1 4 {len(layers)}"]
+    manifest = [f"MLP_PLAN 2 4 {len(layers)}",
+                f"MEMORY {cost.weight_bank_bytes} {cost.input_scratch_bytes} {cost.output_scratch_bytes}"]
     for layer in layers:
         manifest.append(f"LAYER {layer['layer']} {layer['input_dim']} {layer['output_dim']} {layer['name']}")
     lowered = []
@@ -437,7 +466,11 @@ def lower_plan(folder, model, strategies, cost, audit, measured=None):
     plan = {"version": 1, "physical_cores": 4, "dtype": "float32", "batch_size": 1,
             "optimizer": "dynamic_programming" if audit else "manual",
             "cost_model": asdict(cost),
-            "cost_model_note": "Analytical serialized-phase estimate; instruction overlap and dispatch are approximate. Legacy per-core DRAM profile, not calibrated hardware.",
+            "memory_profile": "bounded-array-v2",
+            "memory_limits": {"weight_bank_bytes_per_core": cost.weight_bank_bytes,
+                              "input_scratch_bytes_per_core": cost.input_scratch_bytes,
+                              "output_scratch_bytes_per_core": cost.output_scratch_bytes},
+            "cost_model_note": "Bounded Array weight bank and input/output scratch; weights stream in row tiles with DRAM/fill time. Instruction overlap and dispatch are approximate. Legacy per-core DRAM timing remains, not calibrated hardware.",
             "estimated_cycles": sum(item["estimated_cycles"] for item in lowered),
             "selection_cost_source": "systemc_profile" if measured is not None else "analytical",
             "selection_cost_cycles": path_cost(model, strategies, cost, measured),

@@ -226,10 +226,12 @@ def show_summary(cpu_report, accelerator_report, period_ps):
             plan = json.loads(plan_path.read_text())
             source = "逐層與層間轉換實測" if plan.get("selection_cost_source") == "systemc_profile" else "解析式成本估計"
             print(f"選擇依據：{source}；計畫成本 {plan.get('selection_cost_cycles', plan['estimated_cycles']):,.0f} cycles")
+        if accelerator_data.get("memory_profile") == "bounded-array-v2":
+            print("每核 Array：16 KiB 權重 bank、4 KiB 輸入／輸出 scratch；權重分塊載入。")
         print(f"加速器資料：{accelerator_report}")
     if cpu_data and accelerator_data and accelerator_data.get("modeled_ns"):
         if accelerator_data.get("physical_cores", 1) == 4 and cpu_data.get("benchmark_profile") == "steady":
-            print("4-core MLP still uses the legacy memory profile; no bounded-profile ratio shown.")
+            print("4-core MLP bounds Array capacity, but still has independent legacy DRAM timing; no matched-memory ratio shown.")
             return
         if accelerator_data.get("profile") == "bounded-mlp-steady":
             if cpu_data.get("benchmark_profile") != "steady":
