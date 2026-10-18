@@ -1,16 +1,33 @@
 # MLP CPU and Accelerator Comparison
 
+## Current model catalogue
+
+The active suite contains eleven MLP models. The four-core partitioning study
+uses the following five workloads; the other six MLP models remain available.
+All five use float32, seed 42, SiLU hidden layers and a linear output layer.
+
+| Model directory | Dimensions | Purpose |
+|---|---|---|
+| `mlp_512_512_512_20` | 512 -> 512 -> 512 -> 20 | Repeated wide layers |
+| `mlp_1024_512_256_128_20` | 1024 -> 512 -> 256 -> 128 -> 20 | Existing shrinking-width baseline |
+| `mlp_256_1024_256_20` | 256 -> 1024 -> 256 -> 20 | Expansion followed by contraction |
+| `mlp_64_128_64_20` | 64 -> 128 -> 64 -> 20 | Small layers and communication overhead |
+| `mlp_513_257_129_20` | 513 -> 257 -> 129 -> 20 | Uneven partitions and weight-tile tails |
+
+See [RUN.md](../RUN.md) for the five-model profiling loop and result locations.
+The launcher discovers all eleven MLP models automatically. The legacy
+`run_suite.py` still benchmarks its original seven single-core workloads.
+
+CNN, Attention, Transformer and QKV model directories are no longer included
+in the active suite. Their generators and runners are retained under
+`new_code/examples/`; regenerate their assets before using them. Historical
+aggregate data remain separate from the current four-core profiling results.
+
+## Historical single-core measurements
+
 Timing note: the MLP table below is a historical fixed-latency snapshot.
 Core now uses an 8-lane MAC schedule. Some per-model reports were rerun with
 the new engine; rerun the suite before comparing all models under one schedule.
-
-[Complete 2-layer, 4-head Transformer example](full_transformer_2l_4h_32d/README.md)
-runs embedding through vocabulary logits using the resident bank, with
-148 reference tensor checks and causal attention validation.
-
-The BOYU branch now includes a [resident weight architecture experiment](qkv_weight_reuse_32_96_8/comparison.md)
-that modifies Core/ArrayUnit and MainCtrl. It compares repeated identical QKV
-projection work with legacy weight fetch versus an explicit resident bank.
 
 Fixed random float32 models, seed 42, batch size 1. Output layers are linear.
 
@@ -49,25 +66,3 @@ Run just one model:
 ```
 
 Summary data are also available in comparison.csv and comparison.json.
-
-## CNN Example
-
-[Conv2D 64x64x3 -> 64x64x16](cnn_64_64_3_conv3_16/README.md) runs a single
-3x3 convolution with stride 1, zero padding 1 and bias through the existing
-accelerator instructions. Its CPU and modeled timing are reported separately
-from this MLP table, with software im2col preparation measured explicitly.
-
-## Transformer Attention
-
-[Single-query attention, 16 tokens, head dimension 32](transformer_attention_16_32/README.md)
-executes QK -> Softmax -> SV. Its CPU and modeled timings are reported separately;
-QKV projection and other Transformer block operations are outside this workload.
-
-The [attention token sweep](attention_comparison.md) compares 16, 128, 512 and
-2048 cached tokens with head dimension 32; all CPU and simulator stages passed.
-
-## Transformer Block
-
-[Single-head decode block, width 32, hidden 64, cache 16](transformer_block_32_64_16/README.md)
-connects RMS, QKV, RoPE, cache update, attention, Wo, residuals and SwiGLU FFN.
-It includes CPU comparison and stage/unit profiling as a baseline for architecture changes.
