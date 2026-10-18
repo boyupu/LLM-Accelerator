@@ -26,6 +26,8 @@ class ArrayUnit : public sc_core::sc_module {
         uint64_t weightReadBytes() const { return weight_read_bytes_; }
         uint64_t weightBankFillCycles() const { return weight_bank_fill_cycles_; }
         size_t peakWeightBankBytes() const { return peak_weight_bank_bytes_; }
+        size_t peakInputScratchBytes() const { return peak_input_scratch_bytes_; }
+        size_t peakOutputScratchBytes() const { return peak_output_scratch_bytes_; }
         uint64_t reuseComputations() const { return reuse_computations_; }
         size_t residentWeightElements() const {
             return resident_valid_ ? (resident_bf16_ ? weight_buffer.packed_bf16.size() : weight_buffer.value.size()) : 0;
@@ -65,6 +67,7 @@ class ArrayUnit : public sc_core::sc_module {
         uint64_t weight_read_requests_ = 0, weight_read_bytes_ = 0, reuse_computations_ = 0;
         uint64_t weight_bank_fill_cycles_ = 0;
         size_t peak_weight_bank_bytes_ = 0;
+        size_t peak_input_scratch_bytes_ = 0, peak_output_scratch_bytes_ = 0;
         uint64_t compute_cycles_ = 0, mac_operations_ = 0, active_mac_cycles_ = 0, output_tiles_ = 0;
         uint64_t bf16_computations_ = 0, bf16_mac_operations_ = 0;
         uint64_t bf16_convert_cycles_ = 0, bf16_convert_elements_ = 0;

@@ -71,7 +71,7 @@ Core<T>::Core(sc_module_name name, const std::string& inst_file, int router_id,
     main_ctrl   = new MainCtrl    ("MainCtrl",   inst_file);
     array_unit  = new ArrayUnit<T> ("ArrayUnit",  0, bounded_mlp);
     vector_unit = new VectorUnit<T>("VectorUnit", 0);
-    dma_unit    = new ::DMA<T>     ("DMA");
+    dma_unit    = new ::DMA<T>     ("DMA", bounded_mlp);
     dram_sim    = new DRAMSim<T>   ("DRAMSim",    data_manager, LLM_SIM_DRAM::NUM_SRC, dram_timing);
     router      = new Router<T>    ("Router",      router_id);
 

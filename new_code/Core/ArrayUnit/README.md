@@ -26,16 +26,17 @@ request. IS/OS versus QK layout interpretation remains the caller's responsibili
 Another LOAD replaces the bank; there are not multiple tagged slots.
 
 Legacy fetch-and-compute commands remain supported and invalidate the bank.
-The legacy compatibility path preserves the old unlimited weight-packet behavior;
-only explicit LOAD/REUSE enforces resident capacity. Large legacy workloads are
+With bounded MLP disabled, the legacy compatibility path preserves the old
+unlimited weight-packet behavior; explicit LOAD/REUSE enforces resident capacity.
+Large workloads using that unbounded compatibility path are
 not claimed to fit physical SRAM. Bare legacy commands remain decodable for
 scheduling tests but executing them without a weight request raises an error.
 
-The one-core MLP runner's optional `--bounded` mode instead bounds legacy IS/OS
-FP32 fetches to the 16 KiB bank. It splits each row-major weight matrix into
+The one-core MLP runner's `--bounded` mode and all four-core MLP runs instead
+bound legacy IS/OS FP32 fetches to the 16 KiB bank. They split each row-major weight matrix into
 contiguous row tiles, fetches and fills one tile at a time, and accumulates
 partial outputs across tiles. Input and output vectors are limited to 4 KiB
-each. Other runners retain the compatibility behavior above.
+each. Runners that do not enable bounded MLP retain the compatibility behavior above.
 
 ## State and Scheduling
 
@@ -177,3 +178,23 @@ or prove area/timing improvements. The bank remains 16 KiB, so this experiment d
 not itself halve SRAM area. Only a random untrained toy model was evaluated.
 The legacy ArrayOp helper explicitly rejects BF16; the supported execution path
 is ArrayUnit, and the mixed CPU reference implements its equations independently.
+
+## Bounded single- and four-core MLP
+
+Both MLP runners enable the same bounded Array execution path. Each core has a
+16 KiB FP32 weight bank and separate 4 KiB input/output scratch buffers, specified
+by `RESIDENT_WEIGHT_BYTES`, `MLP_INPUT_SCRATCH_BYTES` and `MLP_OUTPUT_SCRATCH_BYTES`.
+An ordinary `ARRAY IS` weight shard is fetched in contiguous row tiles that fit
+the bank; the whole shard is never first fetched into Array storage. Every tile
+incurs DRAM transfer and bank-fill cycles. Output accumulators retain the original
+input-row reduction order across tiles, and remain within output scratch limits.
+
+DMA validates Array transfer ranges before accepting a transfer, and ArrayUnit
+checks dimensions and actual input-buffer size. Oversized local input/output
+vectors are rejected; the planner filters such sharding candidates. This does
+not introduce input/output tiling, a total SRAM budget for Vector/DMA buffers,
+or a shared four-core external-memory controller.
+
+`peakWeightBankBytes()`, `peakInputScratchBytes()`, `peakOutputScratchBytes()`,
+`weightReadRequests()` and `weightBankFillCycles()` expose actual execution
+counters, also reported per core by the four-core runner.

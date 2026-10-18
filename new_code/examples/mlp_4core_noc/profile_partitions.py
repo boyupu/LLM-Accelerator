@@ -25,7 +25,8 @@ class ProfileSchedule:
     def __init__(self, folder, model, cost):
         self.folder = folder
         self.cost = cost
-        self.rows = [f"MLP_PLAN 1 4 {len(model['layers'])}"]
+        self.rows = [f"MLP_PLAN 2 4 {len(model['layers'])}",
+                     f"MEMORY {cost.weight_bank_bytes} {cost.input_scratch_bytes} {cost.output_scratch_bytes}"]
         for index in range(len(model["layers"])):
             rows, cols = shape(model, index)
             # A profiling layer contains all candidates, not one inference plan.

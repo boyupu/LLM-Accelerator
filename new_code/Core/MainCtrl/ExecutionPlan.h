@@ -10,6 +10,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "Core/ArrayUnit/array_params.h"
 
 namespace LLM_SIM_MAINCTRL {
 
@@ -27,6 +28,7 @@ struct CompiledPlanPhase {
 };
 
 struct CompiledExecutionPlan {
+    bool bounded_mlp = false;
     size_t physical_cores = 0;
     std::vector<CompiledPlanLayer> layers;
     std::vector<CompiledPlanPhase> phases;
@@ -44,8 +46,19 @@ inline CompiledExecutionPlan readExecutionPlan(const std::string& path) {
     if (!std::getline(input, line)) throw std::runtime_error("Empty execution plan");
     std::istringstream header(line);
     if (!(header >> tag >> version >> plan.physical_cores >> count) ||
-        tag != "MLP_PLAN" || version != 1 || plan.physical_cores == 0 || count == 0 ||
+        tag != "MLP_PLAN" || (version != 1 && version != 2) || plan.physical_cores == 0 || count == 0 ||
         (header >> extra)) throw std::runtime_error("Invalid execution plan header");
+    if (version == 2) {
+        size_t weight = 0, input_bytes = 0, output_bytes = 0;
+        if (!std::getline(input, line)) throw std::runtime_error("Missing bounded MLP memory limits");
+        std::istringstream limits(line);
+        if (!(limits >> tag >> weight >> input_bytes >> output_bytes) || tag != "MEMORY" ||
+            weight != LLM_SIM_ARRAY::RESIDENT_WEIGHT_BYTES ||
+            input_bytes != LLM_SIM_ARRAY::MLP_INPUT_SCRATCH_BYTES ||
+            output_bytes != LLM_SIM_ARRAY::MLP_OUTPUT_SCRATCH_BYTES || (limits >> extra))
+            throw std::runtime_error("Execution plan memory limits do not match the runtime hardware");
+        plan.bounded_mlp = true;
+    }
     for (size_t index = 0; index < count; ++index) {
         CompiledPlanLayer layer{};
         size_t number = 0;

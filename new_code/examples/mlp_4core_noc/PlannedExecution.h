@@ -21,6 +21,8 @@ static ExecutionPlan loadExecutionPlan(const std::vector<CpuLayer>& layers) {
         return plan;
     }
     auto compiled = LLM_SIM_MAINCTRL::readExecutionPlan("execution_plan.txt");
+    if (!compiled.bounded_mlp)
+        throw std::runtime_error("Legacy unbounded MLP plan; regenerate it with compile_plan.py before running");
     if (compiled.physical_cores != NUM_CORES || compiled.layers.size() != layers.size())
         throw std::runtime_error("Execution plan does not match the physical cores/model");
     for (size_t index = 0; index < layers.size(); ++index) {

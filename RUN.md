@@ -62,6 +62,8 @@ python3 run.py
 
 `--alpa best` 或 `--partition auto` 的產物在 `.runs/<model>/4core_plan/`；實測模式的 cost 表在 `.runs/<model>/4core_profile/profiled_costs.json`，選出計畫的正式執行結果在 `.runs/<model>/4core_profiled_plan/`。`partition_plan.json` 記錄分配與選擇成本，`comparison_4core.json` 記錄實際模擬時間及數值檢查。`--alpa off` 或 `--partition legacy` 使用原有 Gather／Broadcast。省略這些選項會進入上述選單，明確指定則跳過選單。詳見 [四核切分編譯器說明](new_code/examples/mlp_4core_noc/README.md)。
 
+四核 MLP 現在也強制每核 Array 的 **16 KiB 權重 bank、各 4 KiB 輸入／輸出 scratch**。大權重會分塊讀取並計入時間；單核輸入／輸出超過容量的候選會略過。`core_memory` 回報各核實際峰值與讀取次數。舊的計畫及 cost 表需重新編譯／量測。DRAM 仍為每核獨立的 legacy 時序，尚未統一為共享總頻寬。
+
 | 模型 | gem5 CPU | SystemC 加速器 | 加速器 4-core |
 |---|---|---|---|
 | Full Transformer FP32／BF16 | 有 | 有，FP32 可選 baseline／resident／fused | 尚未支援 |

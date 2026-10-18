@@ -37,7 +37,7 @@ python3 run.py --model mlp_512_512_128_20 --backend accelerator --cores 4 --part
 .\run.ps1 --model mlp_512_512_128_20 --backend accelerator --cores 4 --layer-strategies output4,input4,input2
 ```
 
-`--cores 4 --partition single` 表示四個實體 core 中只使用 Core 0。它沿用四核執行器的 legacy DRAM 模型；`--cores 1` 則是現有的 bounded 單核執行器，兩者的記憶體設定不同。
+`--cores 4 --partition single` 表示四個實體 core 中只使用 Core 0。單核與四核現在都限制 Array 的 16 KiB 權重 bank、各 4 KiB 輸入／輸出 scratch；四核仍沿用每核獨立的 legacy DRAM 時序，`--cores 1` 使用 50 ns／25.6 GiB/s 設定，兩者的外部記憶體條件仍不同。
 
 ## 切分候選
 
@@ -109,7 +109,25 @@ D_i(s)=L_i(s)+\min_t\left[D_{i-1}(t)+R_{i-1}(t,s)\right]
 
 獨立編譯器可用 `--profile-costs <json>` 重用已量測的表；會檢查模型指紋及成本／硬體設定是否相符。相同量測表也會保存到正式計畫目錄。
 
-候選會檢查 Vector 指令的局部維度容量。現有四核路徑使用 legacy FETCH_AND_COMPUTE，權重 shard 的 host vector 沒有 16 KiB resident bank 上限；這不是 bounded／resident 記憶體模型。可用 `max_weight_shard_bytes` 增加候選的准入限制，但不會因此改變模擬器的硬體行為。
+### 每核 Array 容量與權重分塊
+
+四個實體 core 都啟用 bounded MLP 路徑，包括固定四核輸出切分及編譯計畫模式：
+
+| Buffer | 每核容量 | 執行時行為 |
+|---|---:|---|
+| Array 權重 bank | 16 KiB FP32 | 大 shard 按連續輸入 rows 分塊讀入；每塊都計入 DRAM 等待、bank 填入及計算時間 |
+| Array 輸入 scratch | 4 KiB，即 1024 FP32 | DMA 在接收或配置 Array buffer 前檢查範圍，ArrayUnit 再檢查實際輸入大小 |
+| Array 輸出 scratch | 4 KiB，即 1024 FP32 | ArrayUnit 在計算前檢查輸出維度，DMA 也檢查對應傳輸範圍 |
+
+例如 1024×128 的每核權重 shard 是 512 KiB，會分成 32 塊、每塊 32×128 FP32；不會先將整份 shard 讀到 Array bank。部分和保留在有容量限制的輸出向量中，直到所有輸入 rows 完成，之後才做跨 core reduction、bias 與 activation。
+
+分塊由 ArrayUnit 執行，MainCtrl 繼續派送原本的 `ARRAY IS` 指令；計畫記錄各 shard 的 `weight_tile_rows`、`weight_tiles`。成本模型逐塊估計 DRAM 與 bank fill 成本。超過本地 4 KiB 輸入／輸出上限的策略不參與搜尋，編譯器會嘗試其他可行的 input/output 切分；目前不另外做輸入／輸出 scratch 的細分塊。
+
+`comparison_4core.json` 的 `memory_profile` 為 `bounded-array-v2`，`core_memory` 列出各 core 的實際 bank／scratch 峰值、權重讀取次數、bytes 與填入週期。Vector 仍有自己的 2048-element 容量檢查；DMA 中間 gather buffers 與整體 SRAM 生命週期尚未統一建模，不能把這三個 Array buffer 的限制解讀為整個 core 的總 SRAM 上限。
+
+外部 DRAM 本輪仍為每核獨立的 legacy 設定，尚未加入四核共用總頻寬的競爭。容量統一不等於已完成單核／四核的完整公平效能比較。
+
+新版計畫使用 `MLP_PLAN 2`，接著列出 `MEMORY 16384 4096 4096`，由 MainCtrl 共用解析器檢查是否符合實際硬體。四核 runner 會拒絕直接執行舊版 unbounded manifest，請重新執行編譯器或入口程式。舊的 cost 表也因記憶體 profile 變更而失效；`--alpa profile` 會重新量測。既有 `partition_plan.json` 仍可用 `--plan` 重用策略選擇並重新編譯。
 
 ## 分開編譯與執行
 
@@ -136,6 +154,8 @@ cmake --build new_code/build --target run_mlp_4core_noc -j4
 
 獨立編譯器另提供 `--cost-model <json>`，覆寫 `CostModel` 的部分估計或容量參數，例如 `{"max_weight_shard_bytes": 262144}`。這些覆寫只影響編譯規劃，不會修改 C++ 模擬器參數。
 
+`max_weight_shard_bytes` 是額外的 shard 准入限制，與實際 16 KiB bank 不同。bank／scratch 容量必須與 C++ 硬體常數一致，不能只修改成本 JSON 來放寬實際容量。要改硬體容量，需修改 `array_params.h` 並重新建置。
+
 ## 主要檔案與結果
 
 | 檔案 | 用途 |
@@ -153,6 +173,8 @@ cmake --build new_code/build --target run_mlp_4core_noc -j4
 Runner 有 manifest 時依照排程執行，不會自行重新推算分割範圍。執行前會檢查版本、模型尺寸、core 編號及指令檔。重新執行 legacy generator 會清除舊的 plan 標記，避免誤用；重新編譯則在最後才發佈執行 manifest。
 
 `comparison_4core.json` 的 `plan_executor` 欄位為 `MainCtrl`，表示本次由核心控制器持有計畫並選取本地指令。
+
+最小容量驗證：先建置 runner，再執行 `python3 new_code/examples/mlp_4core_noc/test_bounded_runtime.py --runner new_code/build/bin/run_mlp_4core_noc`。它使用暫存模型驗證大型／不整除權重分塊、DMA／Array 越界拒絕、舊 manifest 拒絕，以及小模型完整 profiling 與選路徑後的實際執行。
 
 小型規劃器檢查可執行：
 

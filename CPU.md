@@ -205,4 +205,7 @@ the accelerator result is `.runs/<model>/bounded_1core/comparison.json`. These
 paths preserve historical `model/<model>/comparison.json`. Report both CPU L2
 sizes alongside any ratio: the 2.77 MB largest model exceeds 2 MiB L2 but
 fits 4 MiB L2. The gem5 O3 CPU is an educational model without named-chip
-calibration. Four-core MLP and Transformer runs do not use this profile.
+calibration. Four-core MLP now enforces the same Array bank/scratch capacities,
+but retains independent legacy DRAM timing and a single-forward measurement;
+it does not use this matched external-memory/steady profile. Transformer runs
+also do not use this profile.
