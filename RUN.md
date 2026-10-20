@@ -16,6 +16,8 @@ python3 run.py
 
 目前模型目錄聚焦於 MLP，共 11 個可執行模型。CNN、Attention、QKV 與 Transformer 的模型資料已移除；相關產生器及執行器仍保留，下列非 MLP 指令須先重新產生對應模型。
 
+目前 11 個 MLP 都是 batch size 32，無須另加 batch 參數。每個 forward 執行完整 32 筆不同輸入；Array 仍逐筆處理，沿用每核原有 scratch 容量。畫面的整批時間與平均每筆時間會分開標示。原本 batch 1 的結果仍屬歷史資料；請重新執行以下入口產生 batch 32 計畫／cost 表，不能直接重用舊表。此次轉換前的模型資料與既有比較結果另備份於本機 `.runs/batch32_conversion/batch1_results/`。
+
 選擇 **MLP、加速器、4 core** 後，會出現以下兩層選單：
 
 ```text
@@ -49,11 +51,28 @@ python3 run.py
 .\run.ps1 --model mlp_16_32_8 --backend accelerator --cores 4 --alpa off
 .\run.ps1 --model mlp_16_32_8 --backend accelerator --cores 1
 .\run.ps1 --model full_transformer_2l_4h_32d --backend both --mode resident
-.\run.ps1 --model full_transformer_2l_4h_32d_bf16 --backend cpu --cpu minor
+.\run.ps1 --model full_transformer_2l_4h_32d_bf16 --backend cpu --cpu minor --cpu-platform legacy
 .\run.ps1 --list
 ```
 
-`--backend` 可填 `cpu`、`accelerator`、`both`；`--cpu` 可填 `o3` 或 `minor`。目前 gem5 CPU 永遠是 **1 core、1 thread**；`--cores 4` 指 **4-core MLP 加速器**，不會把 CPU 變成四核心。
+`--backend` 可填 `cpu`、`accelerator`、`both`；`--cpu` 可填 `o3` 或 `minor`。
+MLP 的 gem5 CPU 現在支援 `--cpu-cores 1` 或 `--cpu-cores 4`，每核一個執行緒；
+四核沿 batch 分配樣本。預設桌機參考配置（`--cpu-platform desktop-haswell`）使用
+3.2 GHz、私有 L1／256 KiB L2、共享 6 MiB L3 與 16 GiB 雙通道 DDR3-1600；
+`--cpu-clock-mode matched` 才對齊加速器的 1 GHz，作為控制實驗。
+`--cpu-platform legacy` 保留舊的共享 L2／SimpleMemory；`--cpu-l2` 與 minor 僅適用 legacy。
+互動模式會詢問 CPU
+核心數，命令列預設仍為單核。`--cores` 表示加速器核心數，CPU-only 時也可作為
+CPU 核心數的別名；both 模式請分別指定。Transformer CPU 仍只支援單核。
+
+```powershell
+.\run.ps1 --model mlp_16_32_8 --batch-size 32 --backend cpu --cpu-cores 4
+.\run.ps1 --model mlp_16_32_8 --batch-size 32 --backend both --cpu-cores 4 --cores 4 --alpa best
+```
+
+桌機 CPU 結果目錄包含 `-desktop-haswell-base` 或 `-desktop-haswell-matched`，四核
+再加 `-cores-4`；legacy 沿用舊路徑。`run_metadata.json` 記錄 CPU 平台與時脈。
+報告的是整批經過時間，已包含每次派工／完成同步，不是四核週期加總。
 
 4-core MLP 可加入 `--partition auto`，讓編譯器在單 core、2／4 core 輸出切分和輸入切分之間，依運算與層間資料重分配的估計成本選擇整段模型的計畫：
 
@@ -82,7 +101,12 @@ foreach ($modelName in $models) {
 
 `profile` 量測每層可行候選與相鄰層轉換，選出路徑後再正式執行。新模型只以公式選擇時使用 `--alpa best`。兩種模式的結果分別保留在上述目錄，不能用整批 profiling probes 的總時間當作一次推論時間。
 
-四核 MLP 現在也強制每核 Array 的 **16 KiB 權重 bank、各 4 KiB 輸入／輸出 scratch**。大權重會分塊讀取並計入時間；單核輸入／輸出超過容量的候選會略過。`core_memory` 回報各核實際峰值與讀取次數。舊的計畫及 cost 表需重新編譯／量測。DRAM 仍為每核獨立的 legacy 時序，尚未統一為共享總頻寬。
+四核 MLP 強制每核 Array 的 **16 KiB 權重 bank、各 4 KiB 輸入／輸出 scratch**。
+DRAM 現在由所有核心與讀寫路徑共享 **25.6 GB/s** 總頻寬；50 ns 基礎延遲可重疊，
+資料就緒後依 FCFS 使用同一個傳輸資源。報表記錄傳輸 bytes、bus service cycles 與
+累積 request queue-wait cycles。這是共享頻寬模型，尚非 gem5 DDR3 的 bank／row 模型。
+舊的 profiling 成本表需重新量測，成本模型版本已變更。Array 大權重仍分塊讀取，
+`core_memory` 回報各核峰值與讀取次數。
 
 | 模型 | gem5 CPU | SystemC 加速器 | 加速器 4-core |
 |---|---|---|---|
@@ -90,6 +114,9 @@ foreach ($modelName in $models) {
 | MLP FP32 | 有 | 有 | 有，含 NoC Gather／Broadcast |
 | CNN、Attention、Transformer block、QKV weight reuse | 尚未有 gem5 工作負載 | 有，執行器內含主機 C++ 參考計算 | 尚未支援 |
 
-CPU 與加速器目前共用 `new_code/utils/simulation_clock.h` 中的 **1000 ps/cycle（1 GHz）**。gem5 CPU 使用計時記憶體和快取模型，`m5_work_begin/end` 只量一次 forward；SystemC 加速器報告的是模擬週期，4-core MLP 計入 NoC Gather／Broadcast。部分加速器範例仍固定為 1 ns 時脈，因此入口程式會在共用時脈被改動時拒絕跨架構比較。模擬器中的 Array、DRAM 和 NoC 參數尚未經實體晶片校準，顯示的時間比值只供架構估算。
+桌機 CPU 預設 **3.2 GHz**，加速器維持 **1 GHz**。實務配置比較使用各自的模擬時間；
+同時脈架構對照可選 `--cpu-clock-mode matched`，legacy 也沿用共同時脈。
+MLP steady 量測三次完整 batch forward 並取平均，Transformer 量一次 forward。
+CPU 的 DDR3 控制器與加速器的共享頻寬模型仍不同；兩邊都未經實體硬體校準。
 
 第一次執行 gem5 CPU 前，請依 [CPU.md](CPU.md) 安裝／建置 gem5；SystemC 執行需要 WSL 中的 CMake、C++ 編譯器與 SystemC。可先執行 `python3 run.py --list` 檢查目前辨認到的模型。

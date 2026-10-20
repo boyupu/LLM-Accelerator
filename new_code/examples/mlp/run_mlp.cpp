@@ -25,69 +25,9 @@ static std::vector<float> load(const std::string& path) {
     return values;
 }
 
-struct CpuLayer {
-    size_t rows, cols;
-    bool silu;
-    std::vector<float> weight, bias, output;
-};
-
-// Preallocate intermediates; the timed path includes no file I/O or allocation.
-class CpuMlp {
-public:
-    std::vector<float> input = load("input.bin");
-    std::vector<CpuLayer> layers;
-
-    CpuMlp() {
-        std::ifstream manifest("cpu_model.txt");
-        if (!manifest) throw std::runtime_error("Run generate.py to create cpu_model.txt");
-        std::string line;
-        size_t dim = input.size();
-        while (std::getline(manifest, line)) {
-            std::istringstream fields(line);
-            size_t rows, cols;
-            std::string activation, weight_path, bias_path, extra;
-            if (!(fields >> rows >> cols >> activation >> weight_path >> bias_path) ||
-                (fields >> extra) || rows != dim || cols == 0 ||
-                (activation != "silu" && activation != "none"))
-                throw std::runtime_error("Invalid CPU layer description");
-            auto weight = load(weight_path);
-            auto bias = load(bias_path);
-            if (weight.size() / cols != rows || weight.size() % cols || bias.size() != cols)
-                throw std::runtime_error("CPU tensor shape mismatch");
-            layers.push_back({rows, cols, activation == "silu", std::move(weight),
-                              std::move(bias), std::vector<float>(cols)});
-            dim = cols;
-        }
-        if (layers.empty()) throw std::runtime_error("CPU model has no layers");
-    }
-
-    #if defined(__GNUC__) || defined(__clang__)
-    __attribute__((noinline))
-    #elif defined(_MSC_VER)
-    __declspec(noinline)
-    #endif
-    const std::vector<float>& infer() {
-        const auto* values = &input;
-        for (auto& layer : layers) {
-            std::fill(layer.output.begin(), layer.output.end(), 0.0f);
-            for (size_t row = 0; row < layer.rows; ++row)
-                for (size_t col = 0; col < layer.cols; ++col)
-                    layer.output[col] += (*values)[row] * layer.weight[row * layer.cols + col];
-            for (size_t col = 0; col < layer.cols; ++col) {
-                float value = layer.output[col] + layer.bias[col];
-                if (layer.silu) {
-                    const float exp_value = std::exp(value >= 0 ? -value : value);
-                    const float sigmoid = value >= 0 ? 1.0f / (1.0f + exp_value)
-                                                     : exp_value / (1.0f + exp_value);
-                    value *= sigmoid;
-                }
-                layer.output[col] = value;
-            }
-            values = &layer.output;
-        }
-        return *values;
-    }
-};
+#include "utils/mlp_reference.h"
+using CpuLayer = LLM_SIM_MLP::CpuLayer;
+using CpuMlp = LLM_SIM_MLP::CpuMlp;
 
 struct CpuTiming {
     double ns;
@@ -143,12 +83,13 @@ int sc_main(int argc, char* argv[]) {
         const auto cpu_result = cpu.infer();
         size_t macs = 0, parameters = 0;
         std::ostringstream dimensions;
-        dimensions << cpu.input.size();
+        dimensions << cpu.layers.front().rows;
         for (const auto& layer : cpu.layers) {
             macs += layer.weight.size();
             parameters += layer.weight.size() + layer.bias.size();
             dimensions << " -> " << layer.cols;
         }
+        macs *= cpu.batch_size;
         const auto cpu_timing = benchmark(cpu, macs);
         // A sentinel prevents an old successful output from hiding a missing write-back.
         std::vector<float> sentinel(expected.size(), std::numeric_limits<float>::quiet_NaN());
@@ -169,9 +110,9 @@ int sc_main(int argc, char* argv[]) {
         size_t compute_budget = 0;
         for (const auto& layer : cpu.layers)
             compute_budget += LLM_SIM_ARRAY::compute_cycles(layer.rows, layer.cols);
-        const size_t max_cycles = fair
+        const size_t max_cycles = cpu.batch_size * (fair
             ? 100000 + 4 * compute_budget + 2 * parameters * sizeof(float)
-            : 10000 + 2 * (compute_budget + macs / LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH);
+            : 10000 + 2 * (compute_budget + macs / LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH));
         const size_t forwards = fair ? 5 : 1;
         std::vector<double> forward_ns;
         for (size_t forward = 0; forward < forwards; ++forward) {
@@ -209,7 +150,7 @@ int sc_main(int argc, char* argv[]) {
             std::ostringstream summary;
             summary << std::fixed << std::setprecision(3)
                     << "Model: " << dimensions.str() << '\n'
-                    << "Comparison profile: 1 core, 1 GHz, repeated batch-1 forward\n"
+                    << "Comparison profile: 1 core, 1 GHz, repeated batch-" << cpu.batch_size << " forward\n"
                     << "Accelerator: 16 KiB tiled weight bank, 4 KiB input/output scratch, "
                     << "8 FP32 MAC lanes\n"
                     << "External memory on both models: 50 ns base latency, 25.6 GiB/s\n"
@@ -228,6 +169,9 @@ int sc_main(int argc, char* argv[]) {
             std::ofstream json(bounded_report_dir / "comparison.json");
             json << std::setprecision(17)
                  << "{\n  \"profile\": \"bounded-mlp-steady\",\n"
+                 << "  \"batch_size\": " << cpu.batch_size << ",\n"
+                 << "  \"batch_execution\": \"serial_samples\",\n"
+                 << "  \"modeled_ns_per_sample\": " << steady_ns / cpu.batch_size << ",\n"
                  << "  \"dimensions\": \"" << dimensions.str() << "\",\n"
                  << "  \"physical_cores\": 1,\n  \"assumed_clock_ns\": 1,\n"
                  << "  \"weight_bank_bytes\": 16384,\n"
@@ -257,7 +201,7 @@ int sc_main(int argc, char* argv[]) {
         report << std::fixed << std::setprecision(2)
                << "Model: " << dimensions.str() << '\n'
                << "Parameters: " << parameters << "; dense MACs per inference: " << macs << '\n'
-               << "CPU baseline: single-thread C++ float32, resident weights, batch size 1\n"
+               << "CPU baseline: single-thread C++ float32, resident weights, batch size " << cpu.batch_size << "\n"
                << "CPU median batch-average inference time: " << cpu_timing.ns << " ns\n"
                << "Benchmark: " << cpu_timing.warmup << " warmup, 7 batches of "
                << cpu_timing.repetitions << " inferences; includes output sink\n"
@@ -276,6 +220,8 @@ int sc_main(int argc, char* argv[]) {
         std::ofstream metrics("comparison.json");
         metrics << std::setprecision(17)
                 << "{\n  \"dimensions\": \"" << dimensions.str() << "\",\n"
+                << "  \"batch_size\": " << cpu.batch_size << ",\n"
+                << "  \"batch_execution\": \"serial_samples\",\n"
                 << "  \"parameters\": " << parameters << ",\n"
                 << "  \"macs\": " << macs << ",\n"
                 << "  \"cpu_ns\": " << cpu_timing.ns << ",\n"

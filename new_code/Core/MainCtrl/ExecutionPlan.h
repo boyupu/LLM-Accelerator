@@ -30,6 +30,8 @@ struct CompiledPlanPhase {
 struct CompiledExecutionPlan {
     bool bounded_mlp = false;
     size_t physical_cores = 0;
+    size_t batch_size = 1;
+    size_t logical_layers = 0;
     std::vector<CompiledPlanLayer> layers;
     std::vector<CompiledPlanPhase> phases;
 };
@@ -46,9 +48,9 @@ inline CompiledExecutionPlan readExecutionPlan(const std::string& path) {
     if (!std::getline(input, line)) throw std::runtime_error("Empty execution plan");
     std::istringstream header(line);
     if (!(header >> tag >> version >> plan.physical_cores >> count) ||
-        tag != "MLP_PLAN" || (version != 1 && version != 2) || plan.physical_cores == 0 || count == 0 ||
+        tag != "MLP_PLAN" || (version != 1 && version != 2 && version != 3) || plan.physical_cores == 0 || count == 0 ||
         (header >> extra)) throw std::runtime_error("Invalid execution plan header");
-    if (version == 2) {
+    if (version >= 2) {
         size_t weight = 0, input_bytes = 0, output_bytes = 0;
         if (!std::getline(input, line)) throw std::runtime_error("Missing bounded MLP memory limits");
         std::istringstream limits(line);
@@ -59,6 +61,15 @@ inline CompiledExecutionPlan readExecutionPlan(const std::string& path) {
             throw std::runtime_error("Execution plan memory limits do not match the runtime hardware");
         plan.bounded_mlp = true;
     }
+    plan.logical_layers = count;
+    if (version == 3) {
+        if (!std::getline(input, line)) throw std::runtime_error("Missing batch description");
+        std::istringstream batch(line);
+        if (!(batch >> tag >> plan.batch_size >> plan.logical_layers) || tag != "BATCH" ||
+            plan.batch_size < 2 || plan.logical_layers == 0 ||
+            count / plan.logical_layers != plan.batch_size || count % plan.logical_layers || (batch >> extra))
+            throw std::runtime_error("Invalid batch execution plan");
+    }
     for (size_t index = 0; index < count; ++index) {
         CompiledPlanLayer layer{};
         size_t number = 0;
@@ -66,7 +77,7 @@ inline CompiledExecutionPlan readExecutionPlan(const std::string& path) {
         std::istringstream fields(line);
         if (!(fields >> tag >> number >> layer.rows >> layer.cols >> layer.strategy) ||
             tag != "LAYER" || number != index + 1 || layer.rows == 0 || layer.cols == 0 ||
-            (index && plan.layers.back().cols != layer.rows) ||
+            (index % plan.logical_layers && plan.layers.back().cols != layer.rows) ||
             (layer.strategy != "single" && layer.strategy != "output2" && layer.strategy != "output4" &&
              layer.strategy != "input2" && layer.strategy != "input4") || (fields >> extra))
             throw std::runtime_error("Invalid execution plan layer");
@@ -74,6 +85,7 @@ inline CompiledExecutionPlan readExecutionPlan(const std::string& path) {
     }
     size_t previous_layer = 1;
     std::vector<bool> has_compute(count, false);
+    std::vector<bool> has_export(plan.batch_size, false);
     while (std::getline(input, line)) {
         if (line.empty()) continue;
         std::istringstream fields(line);
@@ -98,12 +110,15 @@ inline CompiledExecutionPlan readExecutionPlan(const std::string& path) {
         }
         if (fields >> extra) throw std::runtime_error("Unexpected execution phase fields");
         if (phase.kind == "compute") has_compute[phase.layer - 1] = true;
+        if (phase.kind == "export" && phase.layer % plan.logical_layers == 0)
+            has_export[phase.layer / plan.logical_layers - 1] = true;
         previous_layer = phase.layer;
         plan.phases.push_back(std::move(phase));
     }
     if (plan.phases.empty() || plan.phases.back().kind != "export" ||
         plan.phases.back().layer != count ||
-        std::find(has_compute.begin(), has_compute.end(), false) != has_compute.end())
+        std::find(has_compute.begin(), has_compute.end(), false) != has_compute.end() ||
+        std::find(has_export.begin(), has_export.end(), false) != has_export.end())
         throw std::runtime_error("Incomplete execution plan");
     return plan;
 }

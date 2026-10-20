@@ -19,6 +19,7 @@ from generate_4core_noc import generate
 from partition import (CANDIDATES, CostModel, boundary_phases, dma, feasible,
                        lower_plan, model_signature, phase, ranges, save_floats,
                        select_strategies, shape, validate_model, validate_profile)
+from mlp_batch import input_samples, sample_model
 
 
 class ProfileSchedule:
@@ -153,12 +154,15 @@ def collect_costs(folder, model, reference, index_data, cost):
     result = json.loads((folder / "comparison_4core.json").read_text(encoding="utf-8"))
     if not result.get("pass"):
         raise RuntimeError("Profiling harness failed numerical verification")
+    if result.get("dram_profile") != "shared-bandwidth-v1":
+        raise RuntimeError("Profiling requires the shared-bandwidth DRAM runner; rebuild it first")
     timings = result["phase_timings"]
 
     def cycles(indices):
         return int(round(sum(timings[index]["ns"] for index in indices)))  # Runner clock: 1 ns/cycle.
 
     measured = {"version": 1, "units": "cycles", "clock_period_ps": 1000,
+                "dram_profile": "shared-bandwidth-v1",
                 "startup_cycles": int(round(result["modeled_ns"] - sum(item["ns"] for item in timings))),
                 "model_signature": model_signature(model), "cost_model": asdict(cost),
                 "profile_directory": str(folder),
@@ -205,6 +209,37 @@ def profile_model(model_path, folder, runner):
     # Invalidate previous measurements before starting a new profiling run.
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "profiled_costs.json").unlink(missing_ok=True)
+    source = Path(model_path).resolve()
+    if source.is_dir():
+        source /= "model.json"
+    batched = json.loads(source.read_text(encoding="utf-8"))
+    validate_model(batched)
+    batch = len(input_samples(batched))
+    if batch > 1:
+        # All current operations have data-independent cycle counts. Measure
+        # one sample, then compose B serial samples with one startup, exactly
+        # as the batch manifest does. Full execution still checks every sample.
+        probe = folder / "serial_sample_probe"
+        probe.mkdir(exist_ok=True)
+        probe_source = probe / "model.json"
+        probe_source.write_text(json.dumps(sample_model(batched)) + "\n", encoding="ascii")
+        measured = json.loads(profile_model(probe_source, probe, runner).read_text(encoding="utf-8"))
+        for layer in measured["layers"]:
+            for candidate in layer["candidates"].values():
+                for key in ("input_cycles", "execution_cycles", "local_cycles", "terminal_cycles"):
+                    candidate[key] *= batch
+        for boundary in measured["boundaries"]:
+            for transition in boundary["transitions"].values():
+                transition["cycles"] *= batch
+        measured.update(model_signature=model_signature(batched), batch_size=batch,
+                        measurement_batch_size=1, batch_execution="serial_samples",
+                        profile_directory=str(folder),
+                        method="One sample measured per layer candidate and boundary; data-independent cycle costs multiplied by batch_size for serial execution. Startup charged once. All batch outputs checked by the selected full-model run.")
+        validate_profile(batched, cost, measured)
+        target = folder / "profiled_costs.json"
+        target.write_text(json.dumps(measured, indent=2) + "\n", encoding="ascii")
+        print(f"Serial batch {batch}: composed measured costs saved to {target}")
+        return target
     print("\n[Alpa] 正在建立逐層候選與層間轉換的量測排程…", flush=True)
     model, reference, index_data = prepare_profile(model_path, folder, cost)
     probes = sum(len(entry["candidates"]) for entry in index_data["layers"])

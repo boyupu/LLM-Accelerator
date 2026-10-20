@@ -2,9 +2,14 @@
 #define LLM_SIM_DRAM_PARAMS_H
 
 #include <iostream>
+#include <cstdint>
 #include <string>
 
 namespace LLM_SIM_DRAM {
+    // Four-core MLP platform: decimal 25.6 GB/s total, not per core.
+    constexpr uint64_t MLP_DRAM_BASE_CYCLES = 50;
+    constexpr uint64_t MLP_DRAM_TRANSFER_BYTES = 128;
+    constexpr uint64_t MLP_DRAM_TRANSFER_CYCLES = 5;
     const int NUM_SRC = 2;
 
     // DRAM parameters

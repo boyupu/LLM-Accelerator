@@ -95,6 +95,56 @@ def resolve_model(value, families):
     raise RuntimeError("此模型資料夾目前沒有對應的執行器；請用 --list 查看支援模型")
 
 
+def positive_batch_size(value):
+    try:
+        batch = int(value)
+    except (TypeError, ValueError) as error:
+        raise argparse.ArgumentTypeError("batch size 必須是正整數") from error
+    if batch <= 0:
+        raise argparse.ArgumentTypeError("batch size 必須是正整數")
+    return batch
+
+
+def select_batch_size(value, family, model):
+    if family != "mlp":
+        if value is not None:
+            raise RuntimeError("--batch-size 目前只適用於 MLP")
+        return None
+    source = model / "model.json"
+    if not source.is_file():
+        raise RuntimeError("設定 MLP batch size 需要 model.json")
+    if value is not None:
+        return value
+    sys.path.insert(0, str(ROOT / "new_code" / "examples"))
+    from mlp_batch import input_samples
+    default = len(input_samples(json.loads(source.read_text(encoding="utf-8"))))
+    print("\n設定本次 MLP 的 batch size：")
+    while True:
+        try:
+            answer = input(f"輸入正整數 [{default}]: ").strip()
+        except EOFError as error:
+            raise RuntimeError("互動輸入已結束；請使用 --batch-size 指定本次批次大小") from error
+        try:
+            return positive_batch_size(answer or str(default))
+        except argparse.ArgumentTypeError as error:
+            print(error)
+
+
+def prepare_batch_model(model, batch_size, export_tensors):
+    """Materialize a run-specific input batch without changing source models."""
+    sys.path.insert(0, str(ROOT / "new_code" / "examples"))
+    from mlp_batch import with_batch_size
+    source = json.loads((model / "model.json").read_text(encoding="utf-8"))
+    prepared = RUNS / "batch_inputs" / f"{model.name}_batch{batch_size}"
+    prepared.mkdir(parents=True, exist_ok=True)
+    batched = with_batch_size(source, batch_size)
+    (prepared / "model.json").write_text(json.dumps(batched, indent=2) + "\n", encoding="ascii")
+    if export_tensors:
+        run([sys.executable, ROOT / "new_code" / "examples" / "mlp" / "generate.py",
+             "--output", prepared])
+    return prepared
+
+
 def select_partition_mode(args, family, backend, cores):
     eligible = family == "mlp" and backend != "cpu" and cores == 4
     explicit = any(value is not None for value in
@@ -187,15 +237,23 @@ def accelerator(family, model, cores, mode, partition="legacy", layer_strategies
     return report
 
 
-def cpu(family, model, cpu_type, profile, l2_size=None):
+def cpu(family, model, cpu_type, profile, l2_size=None, cpu_cores=1, platform="desktop-haswell",
+        clock_mode=None):
+    clock_mode = clock_mode or ("base" if platform == "desktop-haswell" else "matched")
     if family == "full_transformer":
         precision = "bf16" if is_bf16_transformer(model) else "fp32"
-        run(["bash", GEM5_TOOLS / "run_transformer.sh", precision, cpu_type, model])
+        run(["bash", GEM5_TOOLS / "run_transformer.sh", precision, cpu_type, model, platform, clock_mode])
         outdir = GEM5_TOOLS / f"m5out-transformer-{precision}"
+        if platform != "legacy":
+            outdir = outdir.with_name(f"{outdir.name}-{platform}-{clock_mode}")
     elif family == "mlp":
-        l2_size = l2_size or ("2MiB" if profile == "steady" else "none")
-        run(["bash", GEM5_TOOLS / "run_mlp.sh", model, cpu_type, profile, l2_size])
+        l2_size = l2_size or ("auto" if platform != "legacy" else "2MiB" if profile == "steady" else "none")
+        run(["bash", GEM5_TOOLS / "run_mlp.sh", model, cpu_type, profile, l2_size, cpu_cores, platform, clock_mode])
         outdir = GEM5_TOOLS / f"m5out-mlp-{model.name}-{cpu_type}-{profile}-l2-{l2_size}"
+        if platform != "legacy":
+            outdir = GEM5_TOOLS / f"m5out-mlp-{model.name}-{cpu_type}-{profile}-{platform}-{clock_mode}"
+        if cpu_cores != 1:
+            outdir = outdir.with_name(f"{outdir.name}-cores-{cpu_cores}")
     else:
         raise RuntimeError("此模型尚無 gem5 CPU 工作負載")
     return outdir / "run_metadata.json"
@@ -205,11 +263,21 @@ def show_summary(cpu_report, accelerator_report, period_ps):
     print("\n=== 本次結果 ===")
     cpu_data = json.loads(cpu_report.read_text()) if cpu_report else None
     accelerator_data = json.loads(accelerator_report.read_text()) if accelerator_report else None
+    batch_size = (accelerator_data or cpu_data or {}).get("batch_size", 1)
+    print(f"Batch size：{batch_size}；以下 forward 時間代表整批。")
     if cpu_data:
         cpu_cycles = cpu_data.get("cycles_per_iteration") or cpu_data["roi_cycles"]
         cpu_us = cpu_data.get("time_per_iteration_us") or cpu_data["roi_time_us"]
-        print(f"gem5 CPU ({cpu_data['cpu_model']}, 1 core, 1 thread): "
+        print(f"gem5 CPU ({cpu_data['cpu_model']}, {cpu_data.get('cores', 1)} core, "
+              f"{cpu_data.get('threads', 1)} thread): "
               f"{cpu_cycles:,.1f} cycles / {cpu_us:.3f} us per forward")
+        print(f"CPU 平台：{cpu_data.get('platform', 'legacy')}；"
+              f"CPU 時脈：{cpu_data['clock_hz'] / 1e9:g} GHz")
+        if cpu_data.get("platform") == "desktop-haswell":
+            print("每核私有 L2 256 KiB，共享 L3 6 MiB；雙通道 DDR3-1600。")
+        if cpu_data.get("batch_execution") == "parallel_samples":
+            print(f"CPU 沿 batch 分工，各執行緒樣本數：{cpu_data['worker_sample_counts']}；"
+                  "cycles 為整批經過時間，不是各核週期加總。")
         if cpu_data.get("roi_iterations", 1) > 1:
             print(f"CPU profile: {cpu_data['benchmark_profile']}; "
                   f"{cpu_data['warmup_iterations']} warmup, "
@@ -220,16 +288,33 @@ def show_summary(cpu_report, accelerator_report, period_ps):
         if ns is not None:
             print(f"加速器 ({accelerator_data.get('physical_cores', 1)} core): "
                   f"{ns * 1000 / period_ps:,.0f} cycles / {ns / 1000:.3f} us")
+            if batch_size > 1:
+                print(f"平均每筆：{ns / batch_size / 1000:.3f} us；batch 內依序執行。")
         if accelerator_data.get("strategies"):
             print("切分計畫：" + " → ".join(accelerator_data["strategies"]))
             plan_path = accelerator_report.parent / "partition_plan.json"
             plan = json.loads(plan_path.read_text())
             source = "逐層與層間轉換實測" if plan.get("selection_cost_source") == "systemc_profile" else "解析式成本估計"
+            if plan.get("profile_measurement_batch_size", batch_size) < batch_size:
+                source += f"（單筆實測成本 × {batch_size}，啟動成本計一次）"
             print(f"選擇依據：{source}；計畫成本 {plan.get('selection_cost_cycles', plan['estimated_cycles']):,.0f} cycles")
         if accelerator_data.get("memory_profile") == "bounded-array-v2":
             print("每核 Array：16 KiB 權重 bank、4 KiB 輸入／輸出 scratch；權重分塊載入。")
+        if accelerator_data.get("dram_profile") == "shared-bandwidth-v1":
+            print(f"四核 DRAM：共享 25.6 GB/s 總頻寬；"
+                  f"讀寫排隊等待合計 {accelerator_data['dram_queue_wait_cycles']:,} request-cycles。")
         print(f"加速器資料：{accelerator_report}")
     if cpu_data and accelerator_data and accelerator_data.get("modeled_ns"):
+        if cpu_data.get("batch_size", 1) != accelerator_data.get("batch_size", 1):
+            print("CPU 與加速器 batch size 不同，不顯示時間比。")
+            return
+        if cpu_data.get("platform") == "desktop-haswell":
+            print("CPU 與加速器的時脈分別列於報表，記憶體模型仍不同；請比較上述時間，"
+                  "不作同資源／同記憶體條件的加速比解讀。")
+            return
+        if accelerator_data.get("dram_profile") == "shared-bandwidth-v1":
+            print("四核加速器已共用總 DRAM 頻寬；與 CPU 的快取及記憶體控制器模型仍不同，不顯示同資源加速比。")
+            return
         if accelerator_data.get("physical_cores", 1) == 4 and cpu_data.get("benchmark_profile") == "steady":
             print("4-core MLP bounds Array capacity, but still has independent legacy DRAM timing; no matched-memory ratio shown.")
             return
@@ -253,8 +338,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--list", action="store_true", help="列出可用模型後離開")
     parser.add_argument("--model", help="模型資料夾名稱；省略時使用互動選單")
+    parser.add_argument("--batch-size", type=positive_batch_size,
+                        help="本次 MLP 批次大小；省略時詢問，不修改原始模型")
     parser.add_argument("--backend", choices=("cpu", "accelerator", "both"))
-    parser.add_argument("--cores", type=int, choices=(1, 4))
+    parser.add_argument("--cores", type=int, choices=(1, 4),
+                        help="加速器核心數；--backend cpu 時亦可作為 CPU 核心數")
+    parser.add_argument("--cpu-cores", type=int, choices=(1, 4),
+                        help="gem5 CPU 核心數；MLP 支援 1／4 核，命令列預設 1")
     partition_options = parser.add_mutually_exclusive_group()
     partition_options.add_argument("--alpa", choices=("off", "best", "profile"),
                                    help="4-core MLP: skip prompts with off, estimated best, or profile-all then best")
@@ -264,11 +354,16 @@ def main():
     partition_options.add_argument("--partition-plan", help="4-core MLP: JSON plan with per-layer strategy and core count")
     parser.add_argument("--mode", choices=("baseline", "resident", "fused", "bf16", "replacement"))
     parser.add_argument("--cpu", choices=("o3", "minor"), default="o3")
+    parser.add_argument("--cpu-platform", choices=("desktop-haswell", "legacy"), default="desktop-haswell",
+                        help="CPU 平台：預設 Haswell 桌機參考配置；legacy 保留原同時脈基準")
+    parser.add_argument("--cpu-clock-mode", choices=("matched", "base"),
+                        help="桌機預設 base（3.2GHz）；matched 對齊加速器時脈作控制實驗")
     parser.add_argument("--cpu-profile", choices=("steady", "cold"), default="steady",
                         help="MLP gem5 workload: warmed repeated forward or single cold forward")
     parser.add_argument("--cpu-l2", choices=("none", "2MiB", "4MiB"),
-                        help="MLP CPU L2 size; default 2MiB steady or none cold")
+                        help="legacy MLP CPU L2；桌機配置固定為每核 256KiB")
     args = parser.parse_args()
+    args.cpu_clock_mode = args.cpu_clock_mode or ("base" if args.cpu_platform == "desktop-haswell" else "matched")
     families = models()
     if args.list:
         for family, paths in families.items():
@@ -277,18 +372,34 @@ def main():
     if not families:
         raise RuntimeError("model/ 目前沒有符合現有執行器格式的模型")
     family, model = resolve_model(args.model, families)
+    batch_size = select_batch_size(args.batch_size, family, model)
     if args.cpu_l2 and family != "mlp":
         raise RuntimeError("--cpu-l2 applies to MLP models only")
     supports_gem5 = family in ("full_transformer", "mlp")
     backend = args.backend or choose("選擇執行方式：", [
-        ("CPU (gem5 單核心)", "cpu"),
+        ("CPU (gem5；MLP 可選 1／4 核心)", "cpu"),
         ("加速器 (SystemC)", "accelerator"),
         ("兩者都跑並比較", "both"),
     ] if supports_gem5 else [("加速器 (SystemC；程式會輸出主機 CPU 參考結果)", "accelerator")])
     if backend != "accelerator" and not supports_gem5:
         raise RuntimeError(f"{family} 尚無 gem5 CPU 工作負載")
-    if backend == "cpu" and args.cores == 4:
-        raise RuntimeError("gem5 CPU 目前只有 1 core；4 core 選項適用於 MLP 加速器")
+    if backend in ("cpu", "both") and args.cpu_platform == "desktop-haswell":
+        if args.cpu != "o3" or args.cpu_l2 is not None:
+            raise RuntimeError("desktop-haswell 使用 o3 與固定私有 L2；minor／--cpu-l2 請搭配 --cpu-platform legacy")
+    if backend in ("cpu", "both") and args.cpu_platform == "legacy" and args.cpu_clock_mode != "matched":
+        raise RuntimeError("legacy 只支援 --cpu-clock-mode matched")
+    cpu_cores = args.cpu_cores or 1
+    if backend == "accelerator" and args.cpu_cores is not None:
+        raise RuntimeError("--cpu-cores 需要 --backend cpu 或 both")
+    if backend == "cpu" and args.cores is not None:
+        if args.cpu_cores is not None and args.cpu_cores != args.cores:
+            raise RuntimeError("CPU 模式的 --cores 與 --cpu-cores 不可不同")
+        cpu_cores = args.cores
+    elif backend in ("cpu", "both") and family == "mlp" and args.cpu_cores is None and args.backend is None:
+        cpu_cores = choose("選擇 gem5 CPU 核心數：", [("1 core / 1 thread", 1),
+                                                       ("4 core / 4 threads，沿 batch 分工", 4)])
+    if backend in ("cpu", "both") and family != "mlp" and cpu_cores != 1:
+        raise RuntimeError("四核 CPU 平行工作負載目前只支援 MLP；Transformer 仍為單核")
     cores = 1
     if backend != "cpu":
         if family == "mlp":
@@ -321,18 +432,26 @@ def main():
     period_ps = clock_period_ps()
     if backend != "cpu" and family != "full_transformer" and period_ps != 1000:
         raise RuntimeError("這些加速器範例目前固定 1 ns clock；請設回 1000 ps 才能同時脈比較")
-    print(f"\n模型：{model.name}；共用時脈：{1e3 / period_ps:g} GHz")
+    print(f"\n模型：{model.name}")
+    if batch_size is not None:
+        print(f"本次 batch size：{batch_size}")
     if backend in ("cpu", "both"):
-        print(f"CPU：gem5 {args.cpu}，1 core / 1 thread")
+        cpu_ghz = 3.2 if args.cpu_clock_mode == "base" else 1e3 / period_ps
+        print(f"CPU：gem5 {args.cpu}，{cpu_cores} core / {cpu_cores} thread，"
+              f"{args.cpu_platform}，{cpu_ghz:g} GHz")
     if backend in ("accelerator", "both"):
-        print(f"加速器：{cores} core" + (" + NoC" if cores == 4 else ""))
+        print(f"加速器：{cores} core，{1e3 / period_ps:g} GHz" + (" + NoC" if cores == 4 else ""))
         if family == "mlp" and cores == 4:
             selection_label = ("手動逐層切分" if args.layer_strategies is not None else
                                "指定 JSON 切分計畫" if args.partition_plan is not None else
                                "Alpa 全候選實測後執行最佳計畫" if alpa_profile else
                                "Alpa 依估計成本直接執行最佳計畫" if partition == "auto" else partition)
             print("切分模式：" + selection_label)
-    cpu_report = cpu(family, model, args.cpu, args.cpu_profile, args.cpu_l2) if backend in ("cpu", "both") else None
+    if batch_size is not None:
+        model = prepare_batch_model(model, batch_size,
+                                    export_tensors=backend != "accelerator" or cores == 1)
+    cpu_report = cpu(family, model, args.cpu, args.cpu_profile, args.cpu_l2, cpu_cores,
+                     args.cpu_platform, args.cpu_clock_mode) if backend in ("cpu", "both") else None
     accelerator_report = accelerator(family, model, cores, mode, partition,
                                      args.layer_strategies, args.partition_plan,
                                      alpa_profile) if backend in ("accelerator", "both") else None

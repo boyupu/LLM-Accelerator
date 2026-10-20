@@ -60,7 +60,7 @@ class PartitionTests(unittest.TestCase):
         self.assertTrue(feasible(model, 0, parse_strategy("output2"), cost))
         # 1024x128 FP32: 512 KiB shard, exactly 32 weight-bank loads.
         compute = 1024 * 16 + cost.array_pipeline
-        expected = compute + 32 * (cost.dram_base + 4096 // cost.dram_elements_per_cycle
+        expected = compute + 32 * (cost.dram_base + cost.dram_transfer(4096 * 4)
                                   + cost.weight_fill_overhead + 4096 // cost.weight_fill_elements_per_cycle)
         self.assertEqual(cost.instruction("ARRAY IS 1024 128 weights.bin 0 524288"),
                          expected + cost.instruction_overhead)

@@ -10,6 +10,7 @@
 
 #include "DRAM_sim/dram_params.h"
 #include "DRAM_sim/DataManager.h"
+#include "DRAM_sim/SharedBandwidth.h"
 #include "utils/buffer.h"
 #include "utils/fifo.h"
 #include "utils/Data.h"
@@ -22,6 +23,7 @@ struct TimingConfig {
     uint64_t base_cycles = 5;
     // 25.6 GiB/s at 1 GHz, matching the gem5 SimpleMemory setting.
     double bytes_per_cycle = 25.6 * 1024 * 1024 * 1024 / 1e9;
+    std::shared_ptr<SharedBandwidth> shared_bandwidth;
 };
 }
 
@@ -67,6 +69,7 @@ private:
     // ---- helpers ----
     static void     insert_sorted(std::deque<PendingReq>& q, const PendingReq& pr);
     uint64_t        get_dram_latency() const;
+    void            wait_memory(size_t bytes, bool read);
     void            do_read (const PendingReq& pr);
     void            do_write(const PendingReq& pr);
     void            add_pending_req(LLM_SIM_DRAM::ReqPtr_t req);    // adds req, notifies busy_update_event_

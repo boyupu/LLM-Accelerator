@@ -13,6 +13,16 @@ The current architecture is made during CBI project. This may be the basline of 
 For the gem5 CPU baseline, teammate setup, and running other models, see
 [CPU.md](CPU.md).
 
+MLP CPU inference supports gem5 with one or four physical cores. Use
+`--cpu-cores 4` to distribute batch samples across four pthread workers. The
+default desktop-haswell reference uses a 3.2 GHz CPU, private L1/L2, shared
+6 MiB L3, and dual-channel DDR3-1600. It is not calibrated silicon. Use
+`--cpu-clock-mode matched` for a same-clock control or `--cpu-platform legacy`
+for the original CPU setup. Four-core SystemC MLP now shares one 25.6 GB/s
+read/write bandwidth budget across all cores. In
+`--backend both`, `--cores` independently selects accelerator cores. See
+[CPU runner usage](tools/gem5_cpu/README.md) for commands and measurement scope.
+
 ## Build and Run MLP Examples
 
 The active SystemC simulator is in `new_code`. On Ubuntu / WSL, install a
@@ -41,6 +51,12 @@ activation control. See the [model catalogue](model/README.md) and
 [four-core profiling workflow](RUN.md). Each model includes weights,
 instructions and numerical reference results. The following command regenerates
 and benchmarks the original seven-model, single-core suite from WSL:
+
+All eleven active MLP models use batch size 32, processed serially with shared
+weights and separate input samples. Reported forward times cover the complete
+batch. The four-core launcher also reports average time per sample; batch-axis
+data parallelism is not implemented. Historical tables below and in the model
+catalogue must not be mixed with current batch-32 results.
 
 ```bash
 python3 new_code/examples/mlp/run_suite.py

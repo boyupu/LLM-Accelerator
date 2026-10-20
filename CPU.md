@@ -1,16 +1,26 @@
 # CPU 模擬操作與新模型接入指南
 
-這份文件給組員與協助修改程式的 AI 閱讀。專案的 CPU 基準使用 **gem5 v25.1.0.0 的 X86O3CPU**，以單核心、單執行緒執行 Linux x86-64 程式。它會統計被模擬 CPU 的週期；Windows／WSL 主機實際花費的執行時間，以及 `run_full.cpp` 印出的 `CPU Time`，都不是這項週期量測。
+這份文件給組員與協助修改程式的 AI 閱讀。專案的 CPU 基準預設使用 **gem5 v25.1.0.0 的 X86O3CPU**，執行 Linux x86-64 程式。MLP 可選單核／四核，每核一個執行緒；Transformer 仍為單核。它會統計被模擬 CPU 的週期；Windows／WSL 主機實際花費的執行時間，以及 `run_full.cpp` 印出的 `CPU Time`，都不是這項週期量測。
 
-目前 CPU 與完整 Transformer 加速器都讀取 `new_code/utils/simulation_clock.h` 的 `kClockPeriodPs`。現在是 **1000 ps/cycle = 1 GHz**。這是共同的模擬時脈，不代表 180 nm 晶片已通過此頻率的實體時序驗證。CPU 模型、快取與記憶體設定見 [`tools/gem5_cpu/README.md`](tools/gem5_cpu/README.md)。
+目前入口預設 `--cpu-platform desktop-haswell`：以 Intel i5-4570 公開資料建立
+桌機參考配置，CPU 使用 3.2 GHz、私有 L1／256 KiB L2、共享 6 MiB L3 與 16 GiB
+雙通道 DDR3-1600。這是規格引導的模型，不是經校準的 i5-4570 複製品。
+`--cpu-clock-mode matched` 可對齊加速器的 1 GHz，作為排除頻率差異的控制實驗。
+`--cpu-platform legacy` 保留舊的 1 GHz、共享 L2 與 SimpleMemory；底層
+`run_cpu.py` 仍預設 legacy，供既有直接呼叫重現。完整設定、來源與假設見
+[`tools/gem5_cpu/README.md`](tools/gem5_cpu/README.md)。
 
-## 這個 CPU 從哪裡來
+四核加速器現已共用 25.6 GB/s 總 DRAM 頻寬，讀寫競爭同一傳輸資源；CPU 使用
+詳細 DDR3 控制器模型，兩者的記憶體假設仍不同。報告應列出平台與實際時脈，
+以模擬時間比較，不能直接相除不同時脈的 cycles。
+
+## 這個 CPU 從哪裡來（下表保留 legacy 配置來源）
 
 | 層次 | 來源與本專案所做的事 |
 |---|---|
 | 模擬器 | 使用 [gem5 官方開源專案](https://github.com/gem5/gem5)的 [v25.1.0.0 正式版本](https://github.com/gem5/gem5/releases/tag/v25.1.0.0)，固定原始碼 commit `7a2b0e413d06c5ce7097104abef3b1d9eaabca91`。`tools/gem5_cpu/build_local.sh` 從官方倉庫下載、檢查 commit，然後編譯本機的 gem5 執行檔；本專案沒有自行設計一顆 CPU RTL。|
 | CPU 核心模型 | 選用 gem5 內建的 [`X86O3CPU`](https://github.com/gem5/gem5/blob/v25.1.0.0/src/arch/x86/X86CPU.py)。官方原始碼顯示它結合 x86 ISA 與 [`BaseO3CPU`](https://github.com/gem5/gem5/blob/v25.1.0.0/src/cpu/o3/BaseO3CPU.py) 的亂序執行模型。gem5 [O3CPU 文件](https://www.gem5.org/documentation/general_docs/cpu_models/O3CPU)說明其設計概念寬鬆參考 Alpha 21264；這**不是** Alpha 指令集，也**不是**某款 Intel／AMD 商用處理器的複製品。|
-| 實驗配置 | 本專案的 [`tools/gem5_cpu/run_cpu.py`](tools/gem5_cpu/run_cpu.py) 指定 1 core／1 thread、x86-64 SE 模式、共用 1 GHz 時脈、各 32 KiB 的 L1 指令／資料快取、沒有 L2，以及 512 MiB SimpleMemory（50 ns、25.6 GiB/s）。O3 預設的 fetch／decode／rename／issue／commit 寬度各 8、ROB 192 entries，來自上述 gem5 版本的 `BaseO3CPU.py`，並非本專案量測某顆實體 CPU 得到的參數。|
+| 實驗配置 | 本專案的 [`tools/gem5_cpu/run_cpu.py`](tools/gem5_cpu/run_cpu.py) 支援 1／4 core、每核 1 thread、x86-64 SE 模式、共用 1 GHz 時脈、每核各 32 KiB 的 L1 指令／資料快取。MLP steady 預設共用 2 MiB L2，cold 預設無 L2；所有核心共用一份 512 MiB SimpleMemory（50 ns、總頻寬 25.6 GiB/s）。O3 預設的 fetch／decode／rename／issue／commit 寬度各 8、ROB 192 entries，來自上述 gem5 版本的 `BaseO3CPU.py`，並非本專案量測某顆實體 CPU 得到的參數。|
 | 被執行的模型 | [`tools/gem5_cpu/cpu_transformer.cpp`](tools/gem5_cpu/cpu_transformer.cpp) 和 [`new_code/examples/transformer/cpu_model.h`](new_code/examples/transformer/cpu_model.h) 是**本專案撰寫**的 Transformer CPU 工作負載，並非 gem5 附帶的預訓練模型或標準 CPU benchmark。gem5 執行編譯後的 x86-64 程式並統計其週期。|
 
 簡報或論文可寫成：「CPU 基準為 gem5 v25.1.0.0（commit `7a2b0e4`）之 X86O3CPU，x86-64 syscall-emulation 模式，單核心／單執行緒，時脈 1 GHz；快取和主記憶體採本專案設定。」gem5 官方[引用指南](https://www.gem5.org/getting_started/)建議引用 *The gem5 Simulator: Version 20.0+*，並在方法中註明使用版本；上列設定與工作負載也應一起交代。這是架構模擬結果，沒有校準到特定商用 CPU，也不是 180 nm 實體晶片量測。
@@ -45,6 +55,9 @@ Smoke 測試包含程式啟動，**不能**當成模型 forward 的 CPU 成績�
 
 ## 跑目前的 Transformer
 
+本節原有的 535,496 cycles 等參考數字屬於 legacy 歷史配置，不可當作新桌機
+參考配置的結果；新結果請讀取含平台／時脈模式後綴目錄的 metadata。
+
 在專案根目錄的 Windows PowerShell：
 
 ```powershell
@@ -61,7 +74,9 @@ bash tools/gem5_cpu/run_transformer.sh bf16
 
 腳本會把 `tools/gem5_cpu/cpu_transformer.cpp` 編譯成靜態連結的 Linux x86-64 執行檔，載入 `model/full_transformer_2l_4h_32d/` 或 `model/full_transformer_2l_4h_32d_bf16/`，執行一次 forward，並比對預期輸出。若模型資料缺失或重新修改過產生器，可先在專案根目錄執行 `python3 new_code/examples/transformer/generate_full.py`；BF16 使用 `--bf16`。產生器目前固定為 2 層、4 heads、width 32、FFN 64、4 tokens 的示範模型。
 
-結果會寫入 `tools/gem5_cpu/m5out-transformer-fp32/` 或 `tools/gem5_cpu/m5out-transformer-bf16/`：
+桌機預設結果會寫入 `tools/gem5_cpu/m5out-transformer-fp32-desktop-haswell-base/`
+或 `tools/gem5_cpu/m5out-transformer-bf16-desktop-haswell-base/`；matched 使用相應
+後綴，legacy 保留原 `m5out-transformer-fp32/`／`m5out-transformer-bf16/`：
 
 | 檔案 | 看什麼 |
 |---|---|
@@ -150,16 +165,16 @@ tools/gem5/build/X86/gem5.opt --outdir=tools/gem5_cpu/m5out-my-cpu-model \
 
 ## 比較結果與交給 AI 的工作規則
 
-- 報告 `run_metadata.json` 的 `roi_cycles`、`roi_time_us`，並註明 CPU 是 `X86O3CPU`、1 core／1 thread、時脈與記憶體設定。不要把主機上的執行秒數寫成 CPU 模擬時間。
-- CPU 與加速器需使用相同模型、輸入、輸出、精度和 forward 範圍；先檢查輸出，再計算 `CPU roi_cycles / accelerator cycles`。相同時脈讓週期可直接換算時間，但兩邊的記憶體系統仍不同。
-- 改 `kClockPeriodPs` 時，CPU 會在下次執行讀新值；加速器必須重新編譯。其他獨立 accelerator examples 尚未全部接上此共用時脈。
+- 報告 `run_metadata.json` 的 `roi_cycles`、`roi_time_us`，並註明 CPU 類型、實際核心／執行緒數、時脈與記憶體設定。steady 的每次 forward 使用 `cycles_per_iteration`／`time_per_iteration_us`；不要把主機上的執行秒數寫成 CPU 模擬時間。
+- CPU 與加速器需使用相同模型、輸入、輸出、精度、batch 和 forward 範圍，先檢查輸出。跨時脈比較使用各自的推論時間；同時脈也不能忽略不同快取、頻寬與記憶體控制器假設。
+- 改 `kClockPeriodPs` 時，legacy／matched CPU 會讀新值，base CPU 仍為 3.2 GHz；加速器必須重新編譯。四核 MLP 目前固定為 1 ns，入口會拒絕不支援的改頻。
 - 原始硬體延遲已補回目前完整 Transformer 加速器：RMSNorm 至少 951 cycles，短 Softmax 至少 313 cycles。請勿再使用舊的 29–30 µs 優化圖；最新數據見 [`model/optimization_history/README.md`](model/optimization_history/README.md)。
 
 請 AI 協助新模型時，先閱讀本檔、`tools/gem5_cpu/run_cpu.py`、`tools/gem5_cpu/cpu_transformer.cpp`、`new_code/examples/transformer/cpu_model.h` 和目標模型的資料格式。先判斷新模型可否沿用現有運算圖；若不能，實作新的 Linux x86-64 CPU forward 與獨立驗證。保持 ROI 只包住欲比較的計算，確認兩邊時脈和輸出正確，再報週期與比較限制。
-# MLP steady-forward CPU profile (2026-10-17)
+## Legacy MLP steady-forward CPU profile (2026-10-17)
 
 For MLP models, `run.py` now defaults to `--cpu-profile steady`. This is a
-**forward-only, batch-size-1** workload, not backpropagation or a training step.
+**forward-only** workload using the selected batch size, not backpropagation or a training step.
 It loads weights once, preallocates intermediate vectors, warms up with two
 forwards, then measures three forwards in one gem5 ROI. The reported CPU
 cycles/time are **per forward** (ROI total divided by three). The illustrative
@@ -168,8 +183,8 @@ SimpleMemory at 50 ns and 25.6 GiB/s. These parameters are not calibrated to
 a specific manufactured CPU.
 
 ```bash
-python3 run.py --model mlp_512_512_128_20 --backend both --cpu-profile steady
-python3 run.py --model mlp_512_512_128_20 --backend cpu --cpu-profile cold
+python3 run.py --model mlp_512_512_128_20 --batch-size 32 --backend both --cpu-profile steady --cpu-platform legacy
+python3 run.py --model mlp_512_512_128_20 --batch-size 32 --backend cpu --cpu-profile cold --cpu-platform legacy
 ```
 
 `cold` runs one forward without warmup or L2 but still preallocates
@@ -195,8 +210,8 @@ This is a declared assumption, not a calibrated memory controller or an
 equivalent cache hierarchy.
 
 ```bash
-python3 run.py --model mlp_1024_512_256_128_20 --backend both --cores 1 --cpu-l2 2MiB
-python3 run.py --model mlp_1024_512_256_128_20 --backend both --cores 1 --cpu-l2 4MiB
+python3 run.py --model mlp_1024_512_256_128_20 --batch-size 32 --backend both --cores 1 --cpu-l2 2MiB --cpu-platform legacy
+python3 run.py --model mlp_1024_512_256_128_20 --batch-size 32 --backend both --cores 1 --cpu-l2 4MiB --cpu-platform legacy
 ```
 
 The CPU result is under
@@ -206,6 +221,6 @@ paths preserve historical `model/<model>/comparison.json`. Report both CPU L2
 sizes alongside any ratio: the 2.77 MB largest model exceeds 2 MiB L2 but
 fits 4 MiB L2. The gem5 O3 CPU is an educational model without named-chip
 calibration. Four-core MLP now enforces the same Array bank/scratch capacities,
-but retains independent legacy DRAM timing and a single-forward measurement;
-it does not use this matched external-memory/steady profile. Transformer runs
+and shares a 25.6 GB/s read/write bandwidth budget across cores; it still
+does not use this legacy external-memory/steady profile. Transformer runs
 also do not use this profile.

@@ -10,6 +10,22 @@ y = h W2 + b2
 Weights are stored row-major as [input_dim, output_dim]. The model uses fixed
 demonstration weights, not trained weights. No PyTorch or NumPy is required.
 
+The eleven active models under the repository's `model/` directory now use
+batch size 32. Their JSON inputs have shape `[32, input_dim]`; binary inputs,
+references and outputs are flattened in sample-major order. The engine processes
+samples serially, preserving the existing per-sample scratch limits. A CPU forward
+also processes the complete batch, independently of benchmark repetitions.
+
+To set an existing model's batch size while retaining weights and its first input:
+
+```bash
+python3 new_code/examples/mlp/generate.py --output model/mlp_16_32_8 --batch-size 32
+```
+
+This regenerates all batch inputs, references and single-core instructions.
+Recompile four-core plans through `run.py` afterward; old batch-1 profiles do not
+match the new model signature. The source example here remains a batch-1 fixture.
+
 ## Run in WSL / VS Code's WSL terminal
 
 ```bash

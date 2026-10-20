@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <pthread.h>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -24,37 +25,67 @@ static std::vector<float> read_f32(const fs::path& file) {
     return values;
 }
 
-struct Layer {
-    size_t rows, cols;
-    bool silu;
-    std::vector<float> weight, bias, output;
-};
+#include "../../new_code/utils/mlp_reference.h"
 
-#if defined(__GNUC__) || defined(__clang__)
-__attribute__((noinline))
-#endif
-static const std::vector<float>& forward(const std::vector<float>& input,
-                                         std::vector<Layer>& layers) {
-    const auto* values = &input;
-    for (auto& layer : layers) {
-        std::fill(layer.output.begin(), layer.output.end(), 0.0f);
-        for (size_t row = 0; row < layer.rows; ++row)
-            for (size_t col = 0; col < layer.cols; ++col)
-                layer.output[col] += (*values)[row] * layer.weight[row * layer.cols + col];
-        for (size_t col = 0; col < layer.cols; ++col) {
-            float value = layer.output[col] + layer.bias[col];
-            if (layer.silu) {
-                const float exp_value = std::exp(value >= 0 ? -value : value);
-                const float sigmoid = value >= 0 ? 1.0f / (1.0f + exp_value)
-                                                 : exp_value / (1.0f + exp_value);
-                value *= sigmoid;
-            }
-            layer.output[col] = value;
-        }
-        values = &layer.output;
+// Persistent workers keep thread creation/join outside the measured ROI.
+// The main thread is worker 0; start/completion barriers remain in the ROI.
+class BatchWorkers {
+    struct Worker { BatchWorkers* pool; size_t id; };
+    LLM_SIM_MLP::CpuMlp& cpu;
+    size_t count;
+    bool stopping = false;
+    pthread_barrier_t ready{}, start{}, done{};
+    std::vector<pthread_t> threads;
+    std::vector<Worker> workers;
+
+    static void check(int result) {
+        if (result) throw std::runtime_error("pthread operation failed: " + std::to_string(result));
     }
-    return *values;
-}
+    void compute(size_t id) {
+        cpu.infer_samples(cpu.batch_size * id / count, cpu.batch_size * (id + 1) / count);
+    }
+    static void* run(void* argument) {
+        auto& worker = *static_cast<Worker*>(argument);
+        auto& pool = *worker.pool;
+        pthread_barrier_wait(&pool.ready);
+        for (;;) {
+            pthread_barrier_wait(&pool.start);
+            if (pool.stopping) break;
+            pool.compute(worker.id);
+            pthread_barrier_wait(&pool.done);
+        }
+        return nullptr;
+    }
+public:
+    BatchWorkers(LLM_SIM_MLP::CpuMlp& model, size_t worker_count)
+        : cpu(model), count(worker_count), threads(count - 1), workers(count - 1) {
+        if (count == 1) return;
+        check(pthread_barrier_init(&ready, nullptr, count));
+        check(pthread_barrier_init(&start, nullptr, count));
+        check(pthread_barrier_init(&done, nullptr, count));
+        for (size_t i = 1; i < count; ++i) {
+            workers[i - 1] = {this, i};
+            check(pthread_create(&threads[i - 1], nullptr, run, &workers[i - 1]));
+        }
+        pthread_barrier_wait(&ready);
+    }
+    const std::vector<float>& infer() {
+        if (count == 1) return cpu.infer();
+        pthread_barrier_wait(&start);
+        compute(0);
+        pthread_barrier_wait(&done);
+        return cpu.layers.back().output;
+    }
+    ~BatchWorkers() {
+        if (count == 1) return;
+        stopping = true;
+        pthread_barrier_wait(&start);
+        for (auto thread : threads) pthread_join(thread, nullptr);
+        pthread_barrier_destroy(&ready);
+        pthread_barrier_destroy(&start);
+        pthread_barrier_destroy(&done);
+    }
+};
 
 static size_t parse_count(const char* text, const char* label, bool allow_zero) {
     const std::string value(text);
@@ -68,61 +99,44 @@ static size_t parse_count(const char* text, const char* label, bool allow_zero) 
 }
 
 int main(int argc, char* argv[]) {
-    if (argc < 2 || argc > 6 || argc % 2 != 0) {
-        std::cerr << "Usage: mlp_cpu MODEL_DIRECTORY [--warmup N] [--iterations N]\n";
+    if (argc < 2 || argc > 8 || argc % 2 != 0) {
+        std::cerr << "Usage: mlp_cpu MODEL_DIRECTORY [--warmup N] [--iterations N] [--threads 1|4]\n";
         return 2;
     }
     try {
-        size_t warmup = 0, iterations = 1;
+        size_t warmup = 0, iterations = 1, thread_count = 1;
         for (int i = 2; i < argc; i += 2) {
             const std::string option(argv[i]);
             if (option == "--warmup") warmup = parse_count(argv[i + 1], "warmup", true);
             else if (option == "--iterations") iterations = parse_count(argv[i + 1], "iterations", false);
+            else if (option == "--threads") thread_count = parse_count(argv[i + 1], "threads", false);
             else throw std::runtime_error("Unknown option: " + option);
         }
+        if (thread_count != 1 && thread_count != 4)
+            throw std::runtime_error("threads must be 1 or 4");
         const fs::path folder = fs::absolute(argv[1]);
-        const auto input = read_f32(folder / "input.bin");
+        LLM_SIM_MLP::CpuMlp cpu(folder);
         const auto expected = read_f32(folder / "expected.bin");
-        std::ifstream manifest(folder / "cpu_model.txt");
-        if (!manifest) throw std::runtime_error("Cannot open cpu_model.txt");
-        std::vector<Layer> layers;
-        std::string line;
-        size_t dim = input.size();
-        while (std::getline(manifest, line)) {
-            if (line.empty()) continue;
-            std::istringstream fields(line);
-            size_t rows, cols;
-            std::string activation, weight_file, bias_file, extra;
-            if (!(fields >> rows >> cols >> activation >> weight_file >> bias_file) ||
-                (fields >> extra) || rows != dim || cols == 0 ||
-                (activation != "silu" && activation != "none"))
-                throw std::runtime_error("Invalid CPU layer description");
-            Layer layer{rows, cols, activation == "silu",
-                        read_f32(folder / weight_file), read_f32(folder / bias_file),
-                        std::vector<float>(cols)};
-            if (layer.weight.size() != rows * cols || layer.bias.size() != cols)
-                throw std::runtime_error("CPU tensor shape mismatch");
-            layers.push_back(std::move(layer));
-            dim = cols;
-        }
-        if (layers.empty() || dim != expected.size())
-            throw std::runtime_error("Missing layers or output shape mismatch");
+        if (expected.size() != cpu.batch_size * cpu.layers.back().cols)
+            throw std::runtime_error("Batched output shape mismatch");
+        BatchWorkers workers(cpu, thread_count);
 
         // Model loading and warmup are outside the measured forward-pass ROI.
         volatile float sink = 0.0f;
-        for (size_t i = 0; i < warmup; ++i) sink = forward(input, layers)[0];
+        for (size_t i = 0; i < warmup; ++i) sink = workers.infer()[0];
         m5_work_begin(0, 0);
-        for (size_t i = 0; i < iterations; ++i) sink = forward(input, layers)[0];
+        for (size_t i = 0; i < iterations; ++i) sink = workers.infer()[0];
         m5_work_end(0, 0);
 
         double max_error = 0;
-        const auto& output = layers.back().output;
+        const auto& output = cpu.layers.back().output;
         for (size_t i = 0; i < output.size(); ++i)
             max_error = std::max(max_error, static_cast<double>(std::abs(output[i] - expected[i])));
         const bool pass = std::all_of(output.begin(), output.end(),
                                       [](float x) { return std::isfinite(x); }) && max_error <= 1e-5;
         std::cout << "MLP CPU " << (pass ? "PASS" : "FAIL")
                   << "; max_abs_error=" << max_error
+                  << "; batch_size=" << cpu.batch_size << "; threads=" << thread_count
                   << "; warmup=" << warmup << "; iterations=" << iterations << '\n';
         (void)sink;
         return pass ? 0 : 1;

@@ -2,7 +2,15 @@
 
 此範例沿用四個實體 Core、現有 ARRAY／VECTOR／DMA／NOC 指令，以及 Core 0..3 對應的 8×8 NoC 節點 0..3。新增的編譯器會選擇每層的張量切分方式，並產生運算、資料重分配及 reduction 的完整執行排程。
 
-這是借用 Alpa intra-operator 規劃思路的 FP32、batch size 1 推論原型。尚未實作模型 stage／pipeline 分配、batch 資料平行、二維切分、訓練或 Alpa 的完整編譯流程。
+這是借用 Alpa intra-operator 規劃思路的 FP32 推論原型，目前模型使用 batch size 32；舊版 batch 1 也可執行。batch 內各筆樣本依序通過同一組 core，每筆沿用相同的層切分策略。尚未實作模型 stage／pipeline 分配、沿 batch 維度的資料平行、二維切分、訓練或 Alpa 的完整編譯流程。
+
+## Batch 32 的資料與執行方式
+
+`model.json` 的 `batch_size` 為 32，`input` 是 `[32, input_dim]` 的二維陣列。權重及 bias 在樣本間共用，原本的第一筆輸入保留，其餘輸入以固定 seed 產生。`input.bin`、`expected.bin` 與各層 `reference.json` 皆以 sample-major 順序存放整批資料。
+
+Array 每次仍只容納一筆輸入／輸出，4 KiB scratch 不會因 batch 32 自動放大。MainCtrl 依序執行 32 筆的完整計畫，每筆仍以現有權重 row tiles 載入；尚未增加跨樣本的權重重用。`--alpa off` 在 batch 模式會產生固定 `output4` 計畫，使用相同的批次執行器。
+
+`modeled_ns` 與 `selection_cost_cycles` 表示整批時間；`batch_size`、`batch_execution` 與 `modeled_ns_per_sample` 用來辨認批次大小、排程與平均每筆時間。平均每筆時間是整批時間除以 batch size，不代表單筆請求的獨立延遲。
 
 ## 執行
 
@@ -37,7 +45,10 @@ python3 run.py --model mlp_512_512_128_20 --backend accelerator --cores 4 --part
 .\run.ps1 --model mlp_512_512_128_20 --backend accelerator --cores 4 --layer-strategies output4,input4,input2
 ```
 
-`--cores 4 --partition single` 表示四個實體 core 中只使用 Core 0。單核與四核現在都限制 Array 的 16 KiB 權重 bank、各 4 KiB 輸入／輸出 scratch；四核仍沿用每核獨立的 legacy DRAM 時序，`--cores 1` 使用 50 ns／25.6 GiB/s 設定，兩者的外部記憶體條件仍不同。
+`--cores 4 --partition single` 表示四個實體 core 中只使用 Core 0。單核與四核都限制
+Array 的 16 KiB 權重 bank、各 4 KiB 輸入／輸出 scratch。四核現在共享 25.6 GB/s
+總 DRAM 頻寬及 50 ns 基礎延遲；獨立的 `--cores 1` 路徑仍為原 25.6 GiB/s 配置，
+兩者不可當作完全相同的記憶體基準。若只研究核心數，使用四核路徑的 single 策略。
 
 ## 切分候選
 
@@ -86,11 +97,15 @@ D_i(s)=L_i(s)+\min_t\left[D_{i-1}(t)+R_{i-1}(t,s)\right]
 
 候選數固定為 5，轉移搜尋為 `O(層數 × 5²)`；實作也保留最佳路徑，供產生指令使用。每次推論直接執行編譯好的計畫，不會重新搜尋或試跑所有候選。
 
-成本模型讀取現有 Array、DMA、Vector、DRAM 與 NoC 的相關常數，並採用近似的指令發送及 phase 開銷。各 core 的獨立運算取最大成本；遠端傳輸的 sender、network、receiver 採序列成本。它沒有精確重現所有指令重疊和控制器週期，**最佳化的是估計成本，不能保證是實際模擬時間最快的計畫**。
+成本模型讀取現有硬體常數，採用近似的指令發送及 phase 開銷，並加入各 phase 的
+共享 DRAM 總傳輸時間下界。它不精確重現匯流排排隊與指令重疊，**最佳化的是估計
+成本，不能保證是實際模擬時間最快的計畫**；profile 模式會量測新的共享競爭。
 
 ## 逐層實測 cost 模式
 
 `profile_partitions.py` 會為每層的每個可行候選建立一個獨立運算 probe，各執行一次。Probe 使用完整模型的參考 activation 作為該層輸入，包含相同的權重讀取、Array、DMA、bias／activation，以及必要的 reduction。每一個候選輸出都會與完整層的參考結果比較。
+
+batch 大於 1 時，目前指令的週期數不隨輸入數值改變，因此先在 `serial_sample_probe/` 實測第一筆的候選與轉換成本，再乘上 batch size 組成序列批次成本；啟動成本只計一次。這不是逐一量測 32 筆候選。cost 表明確記錄 `measurement_batch_size: 1`、`batch_size: 32` 與組合方法；正式執行會檢查完整 32 筆輸出。若未來加入資料相依延遲、跨樣本權重重用或 batch 平行，必須重新設計此組合方法。
 
 相鄰兩層之間，每個可行的策略配對也會量測一次資料轉換成本；兩邊各有五個候選時是 25 個配對。轉換前先準備來源布局，準備時間不列入轉換成本。全部 probes 編入一份 MainCtrl 可執行的 profiling 排程，避免為每個候選重新啟動一次模擬器。
 
@@ -125,9 +140,23 @@ D_i(s)=L_i(s)+\min_t\left[D_{i-1}(t)+R_{i-1}(t,s)\right]
 
 `comparison_4core.json` 的 `memory_profile` 為 `bounded-array-v2`，`core_memory` 列出各 core 的實際 bank／scratch 峰值、權重讀取次數、bytes 與填入週期。Vector 仍有自己的 2048-element 容量檢查；DMA 中間 gather buffers 與整體 SRAM 生命週期尚未統一建模，不能把這三個 Array buffer 的限制解讀為整個 core 的總 SRAM 上限。
 
-外部 DRAM 本輪仍為每核獨立的 legacy 設定，尚未加入四核共用總頻寬的競爭。容量統一不等於已完成單核／四核的完整公平效能比較。
+### 共享 DRAM 頻寬
+
+四核的 Array／DMA 讀取與 DRAM 寫入共用同一個 `SharedBandwidth` 資源。
+50-cycle 基礎延遲可以重疊，但資料就緒後每筆完整傳輸依 FCFS 排隊，總服務率為
+128 bytes／5 cycles，即 1 GHz 下的 25.6 GB/s（十進位）。不再為每核提供獨立頻寬，
+讀取與寫入也不能各自使用一份總頻寬。這尚未模擬 DRAM bank／row、refresh、
+read/write turnaround 或多通道交錯；不等同於 CPU 的詳細 DDR3 控制器模型。
+
+`dram_profile` 為 `shared-bandwidth-v1`；`dram_shared_bytes`、`dram_read_bytes`、
+`dram_write_bytes`、`dram_bus_service_cycles` 與 `dram_queue_wait_cycles` 回報共享
+資源負載。queue wait 是各請求等待週期的總和，可能大於整段經過時間。
+成本模型 execution_profile_version 升為 3，舊量測表會因指紋不符而被拒絕。
+容量限制仍為 bounded-array-v2；這個名稱只描述 Array 容量。
 
 新版計畫使用 `MLP_PLAN 2`，接著列出 `MEMORY 16384 4096 4096`，由 MainCtrl 共用解析器檢查是否符合實際硬體。四核 runner 會拒絕直接執行舊版 unbounded manifest，請重新執行編譯器或入口程式。舊的 cost 表也因記憶體 profile 變更而失效；`--alpa profile` 會重新量測。既有 `partition_plan.json` 仍可用 `--plan` 重用策略選擇並重新編譯。
+
+batch 大於 1 的計畫使用 `MLP_PLAN 3`，在 MEMORY 後加入 `BATCH <batch_size> <logical_layers>`，並展開各筆樣本的 layer／phase。執行器檢查批次大小與模型一致，各筆都必須有 compute 及最終 export。`phase_timings` 額外記錄從 0 起算的 `sample`；各層彙總時間包含整批樣本。舊 batch 1 cost 表的模型指紋不符，不能拿來直接當作 batch 32 cost 表。
 
 ## 分開編譯與執行
 
