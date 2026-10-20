@@ -6,6 +6,13 @@ The active suite contains eleven MLP models. The four-core partitioning study
 uses the following five workloads; the other six MLP models remain available.
 All five use float32, seed 42, SiLU hidden layers and a linear output layer.
 
+All eleven active MLP models now use **batch size 32**. JSON inputs have shape
+`[32, input_dim]`; binary inputs and references use sample-major layout. Model
+weights and biases are unchanged. The current engine executes samples serially;
+this does not add batch-axis data parallelism. Regenerate execution plans and
+cost tables with the launcher before comparing current batch timings. The
+measurements below remain a historical batch-1 snapshot.
+
 | Model directory | Dimensions | Purpose |
 |---|---|---|
 | `mlp_512_512_512_20` | 512 -> 512 -> 512 -> 20 | Repeated wide layers |

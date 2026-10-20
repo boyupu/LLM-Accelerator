@@ -58,182 +58,9 @@ static std::vector<float> load(const std::string& path)
 // CPU reference
 // ============================================================
 
-struct CpuLayer
-{
-    size_t rows;
-    size_t cols;
-    bool silu;
-
-    std::vector<float> weight;
-    std::vector<float> bias;
-    std::vector<float> output;
-};
-
-
-class CpuMlp
-{
-public:
-    std::vector<float> input = load("input.bin");
-    std::vector<CpuLayer> layers;
-
-    CpuMlp()
-    {
-        std::ifstream manifest("cpu_model.txt");
-
-        if (!manifest)
-            throw std::runtime_error(
-                "Cannot open cpu_model.txt; run generate_4core_noc.py first"
-            );
-
-        std::string line;
-        size_t dim = input.size();
-
-        while (std::getline(manifest, line))
-        {
-            if (line.empty())
-                continue;
-
-            std::istringstream fields(line);
-
-            size_t rows;
-            size_t cols;
-
-            std::string activation;
-            std::string weight_path;
-            std::string bias_path;
-            std::string extra;
-
-            if (!(fields
-                    >> rows
-                    >> cols
-                    >> activation
-                    >> weight_path
-                    >> bias_path)
-                ||
-                (fields >> extra)
-                ||
-                rows != dim
-                ||
-                cols == 0
-                ||
-                (activation != "silu"
-                 && activation != "none"))
-            {
-                throw std::runtime_error(
-                    "Invalid CPU layer description"
-                );
-            }
-
-            auto weight = load(weight_path);
-            auto bias = load(bias_path);
-
-            if (weight.size() / cols != rows
-                ||
-                weight.size() % cols
-                ||
-                bias.size() != cols)
-            {
-                throw std::runtime_error(
-                    "CPU tensor shape mismatch"
-                );
-            }
-
-            layers.push_back({
-                rows,
-                cols,
-                activation == "silu",
-                std::move(weight),
-                std::move(bias),
-                std::vector<float>(cols)
-            });
-
-            dim = cols;
-        }
-
-        if (layers.empty())
-            throw std::runtime_error(
-                "CPU model has no layers"
-            );
-    }
-
-
-#if defined(__GNUC__) || defined(__clang__)
-    __attribute__((noinline))
-#elif defined(_MSC_VER)
-    __declspec(noinline)
-#endif
-
-    const std::vector<float>& infer()
-    {
-        const auto* values = &input;
-
-        for (auto& layer : layers)
-        {
-            std::fill(
-                layer.output.begin(),
-                layer.output.end(),
-                0.0f
-            );
-
-            for (size_t row = 0;
-                 row < layer.rows;
-                 ++row)
-            {
-                for (size_t col = 0;
-                     col < layer.cols;
-                     ++col)
-                {
-                    layer.output[col] +=
-                        (*values)[row]
-                        *
-                        layer.weight[
-                            row * layer.cols + col
-                        ];
-                }
-            }
-
-            for (size_t col = 0;
-                 col < layer.cols;
-                 ++col)
-            {
-                float value =
-                    layer.output[col]
-                    +
-                    layer.bias[col];
-
-                if (layer.silu)
-                {
-                    const float exp_value =
-                        std::exp(
-                            value >= 0
-                                ? -value
-                                : value
-                        );
-
-                    const float sigmoid =
-                        value >= 0
-                            ? 1.0f /
-                              (1.0f + exp_value)
-                            : exp_value /
-                              (1.0f + exp_value);
-
-                    value *= sigmoid;
-                }
-
-                layer.output[col] = value;
-            }
-
-            values = &layer.output;
-        }
-
-        return *values;
-    }
-};
-
-
-// ============================================================
-// CPU timing
-// ============================================================
+#include "utils/mlp_reference.h"
+using CpuLayer = LLM_SIM_MLP::CpuLayer;
+using CpuMlp = LLM_SIM_MLP::CpuMlp;
 
 struct CpuTiming
 {
@@ -584,15 +411,17 @@ int sc_main(int argc, char* argv[])
         const size_t number_of_layers =
             cpu.layers.size();
 
-        const auto execution_plan = loadExecutionPlan(cpu.layers);
+        const auto execution_plan = loadExecutionPlan(cpu.layers, cpu.batch_size);
         const bool planned = execution_plan.enabled;
+        if (cpu.batch_size > 1 && !planned)
+            throw std::runtime_error("Batched MLP requires a compiled plan; regenerate model instructions");
 
         size_t macs = 0;
         size_t parameters = 0;
 
         std::ostringstream dimensions;
 
-        dimensions << cpu.input.size();
+        dimensions << cpu.layers.front().rows;
 
         for (const auto& layer : cpu.layers)
         {
@@ -608,6 +437,7 @@ int sc_main(int argc, char* argv[])
                 << layer.cols;
         }
 
+        macs *= cpu.batch_size;
         const auto cpu_timing =
             benchmark(cpu, macs);
 
@@ -703,28 +533,35 @@ int sc_main(int argc, char* argv[])
             SC_NS
         );
 
+        LLM_SIM_DRAM::TimingConfig dram_timing;
+        dram_timing.comparable_memory = true;
+        dram_timing.base_cycles = LLM_SIM_DRAM::MLP_DRAM_BASE_CYCLES;
+        dram_timing.bytes_per_cycle = static_cast<double>(LLM_SIM_DRAM::MLP_DRAM_TRANSFER_BYTES)
+                                      / LLM_SIM_DRAM::MLP_DRAM_TRANSFER_CYCLES;
+        dram_timing.shared_bandwidth = std::make_shared<LLM_SIM_DRAM::SharedBandwidth>(
+            dram_timing.bytes_per_cycle, sc_time(1, SC_NS));
         Core<float> core0(
             "core0",
             first_instruction[0],
-            0, true
+            0, true, dram_timing
         );
 
         Core<float> core1(
             "core1",
             first_instruction[1],
-            1, true
+            1, true, dram_timing
         );
 
         Core<float> core2(
             "core2",
             first_instruction[2],
-            2, true
+            2, true, dram_timing
         );
 
         Core<float> core3(
             "core3",
             first_instruction[3],
-            3, true
+            3, true, dram_timing
         );
 
         core0.clk(clk);
@@ -1216,7 +1053,8 @@ int sc_main(int argc, char* argv[])
                << " B weight bank, " << LLM_SIM_ARRAY::MLP_INPUT_SCRATCH_BYTES
                << " B input scratch, " << LLM_SIM_ARRAY::MLP_OUTPUT_SCRATCH_BYTES
                << " B output scratch; oversized weights use row tiles.\n"
-               << "DRAM timing remains legacy and independent per core.\n";
+               << "DRAM: all cores/read/write paths share 25.6 GB/s total; "
+                  "50-cycle base latency, ready transfers use one FCFS bus.\n";
 
         report
             << std::fixed
@@ -1239,7 +1077,7 @@ int sc_main(int argc, char* argv[])
             << '\n'
 
             << "CPU baseline: single-thread C++ "
-               "float32, resident weights, batch size 1\n"
+               "float32, resident weights, batch size " << cpu.batch_size << "\n"
 
             << "CPU median batch-average inference time: "
             << cpu_timing.ns
@@ -1341,7 +1179,17 @@ int sc_main(int argc, char* argv[])
                 << "  \"weight_bank_bytes_per_core\": " << LLM_SIM_ARRAY::RESIDENT_WEIGHT_BYTES << ",\n"
                 << "  \"input_scratch_bytes_per_core\": " << LLM_SIM_ARRAY::MLP_INPUT_SCRATCH_BYTES << ",\n"
                 << "  \"output_scratch_bytes_per_core\": " << LLM_SIM_ARRAY::MLP_OUTPUT_SCRATCH_BYTES << ",\n"
-                << "  \"dram_profile\": \"legacy-independent-per-core\",\n"
+                << "  \"dram_profile\": \"shared-bandwidth-v1\",\n"
+                << "  \"clock_period_ps\": 1000,\n"
+                << "  \"memory_latency\": \"50ns\",\n"
+                << "  \"memory_bandwidth\": \"25.6GB/s\",\n"
+                << "  \"memory_bandwidth_bytes_per_second\": 25600000000,\n"
+                << "  \"dram_shared_requests\": " << dram_timing.shared_bandwidth->requests() << ",\n"
+                << "  \"dram_shared_bytes\": " << dram_timing.shared_bandwidth->bytes() << ",\n"
+                << "  \"dram_read_bytes\": " << dram_timing.shared_bandwidth->readBytes() << ",\n"
+                << "  \"dram_write_bytes\": " << dram_timing.shared_bandwidth->writeBytes() << ",\n"
+                << "  \"dram_queue_wait_cycles\": " << dram_timing.shared_bandwidth->queuedCycles() << ",\n"
+                << "  \"dram_bus_service_cycles\": " << dram_timing.shared_bandwidth->serviceCycles() << ",\n"
                 << "  \"core_memory\": [";
         for (size_t index = 0; index < cores.size(); ++index) {
             if (index) metrics << ',';
@@ -1367,6 +1215,9 @@ int sc_main(int argc, char* argv[])
             << ",\n"
 
             << "  \"physical_cores\": 4,\n"
+            << "  \"batch_size\": " << cpu.batch_size << ",\n"
+            << "  \"batch_execution\": \"serial_samples\",\n"
+            << "  \"modeled_ns_per_sample\": " << modeled_ns / cpu.batch_size << ",\n"
 
             << "  \"parameters\": "
             << parameters

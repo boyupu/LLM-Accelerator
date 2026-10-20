@@ -43,3 +43,5 @@ Python 編譯器負責依全域成本選擇 `single`、`output2/4` 或 `input2/4
 Manifest 的共用解析器位於 `ExecutionPlan.h`，與四核 runner 共用同一套版本、模型鏈、core 編號、階段順序及指令檔檢查。MainCtrl 另會檢查本地 NoC 指令的 sender ID 與自己的 core ID 一致。計畫指令預先解碼一次，因此後續 phase release 不需重新讀取指令檔。
 
 四核 bounded MLP 使用 `MLP_PLAN 2`，header 後的 `MEMORY` 行指定每核 weight/input/output bytes，解析器會檢查是否等於 `array_params.h` 的實際容量。舊版 manifest 仍可由共用解析器辨認，但四核 runner 會要求重新編譯，避免把 unbounded 計畫及舊成本當成新版結果。權重分塊在 ArrayUnit 內完成，MainCtrl 的 phase 派送介面不變。
+
+序列 batch 使用 `MLP_PLAN 3`，MEMORY 後的 `BATCH B L` 指定樣本數與每筆的邏輯層數。manifest 展開成 `B*L` 層，允許在樣本邊界重新從模型輸入維度開始，並要求每筆都有最終 export。每個 MainCtrl 仍載入一次計畫，按原有 phase 游標執行；沒有新增 batch 資料平行或放大 Array scratch。

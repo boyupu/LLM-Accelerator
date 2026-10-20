@@ -8,12 +8,13 @@ using PlannedPhase = LLM_SIM_MAINCTRL::CompiledPlanPhase;
 
 struct ExecutionPlan {
     bool enabled = false;
+    size_t batch_size = 1;
     std::vector<std::string> strategies;
     std::vector<PlannedPhase> phases;
     std::string manifest_path;
 };
 
-static ExecutionPlan loadExecutionPlan(const std::vector<CpuLayer>& layers) {
+static ExecutionPlan loadExecutionPlan(const std::vector<CpuLayer>& layers, size_t batch_size) {
     ExecutionPlan plan;
     if (!std::filesystem::exists("execution_plan.txt")) {
         if (std::filesystem::exists("partition_plan.json"))
@@ -23,13 +24,16 @@ static ExecutionPlan loadExecutionPlan(const std::vector<CpuLayer>& layers) {
     auto compiled = LLM_SIM_MAINCTRL::readExecutionPlan("execution_plan.txt");
     if (!compiled.bounded_mlp)
         throw std::runtime_error("Legacy unbounded MLP plan; regenerate it with compile_plan.py before running");
-    if (compiled.physical_cores != NUM_CORES || compiled.layers.size() != layers.size())
+    if (compiled.physical_cores != NUM_CORES || compiled.logical_layers != layers.size() ||
+        compiled.batch_size != batch_size)
         throw std::runtime_error("Execution plan does not match the physical cores/model");
-    for (size_t index = 0; index < layers.size(); ++index) {
-        if (compiled.layers[index].rows != layers[index].rows || compiled.layers[index].cols != layers[index].cols)
+    for (size_t index = 0; index < compiled.layers.size(); ++index) {
+        if (compiled.layers[index].rows != layers[index % layers.size()].rows ||
+            compiled.layers[index].cols != layers[index % layers.size()].cols)
             throw std::runtime_error("Execution plan does not match the CPU model");
-        plan.strategies.push_back(compiled.layers[index].strategy);
+        if (index < layers.size()) plan.strategies.push_back(compiled.layers[index].strategy);
     }
+    plan.batch_size = batch_size;
     if (!std::ifstream("plan_idle.txt")) throw std::runtime_error("Missing plan_idle.txt");
     plan.phases = std::move(compiled.phases);
     plan.manifest_path = std::filesystem::absolute("execution_plan.txt").string();
@@ -41,6 +45,7 @@ struct PhaseTiming {
     size_t layer;
     std::string kind;
     double ns;
+    size_t sample;
 };
 
 static std::vector<PhaseTiming> executePlan(
@@ -73,12 +78,12 @@ static std::vector<PhaseTiming> executePlan(
             throw std::runtime_error(phase.files.front().second + ": " + error.what());
         }
         const double elapsed = (sc_time_stamp() - begin).to_seconds() * 1e9;
-        const size_t layer_index = phase.layer - 1;
+        const size_t layer_index = (phase.layer - 1) % count;
         layer_times[layer_index] += elapsed;
         if (phase.kind == "gather") gather_times[layer_index] += elapsed;
         if (phase.kind == "reshard") reshard_times[layer_index] += elapsed;
         if (phase.kind == "export") export_times[layer_index] += elapsed;
-        timings.push_back({phase.layer, phase.kind, elapsed});
+        timings.push_back({layer_index + 1, phase.kind, elapsed, (phase.layer - 1) / count});
         std::cout << "Plan layer " << phase.layer << " [" << phase.kind << "]: " << elapsed << " ns\n";
     }
     for (const auto* core : cores)
@@ -99,7 +104,7 @@ static void writePlanMetrics(std::ostream& stream, const ExecutionPlan& plan,
     for (size_t i = 0; i < timings.size(); ++i) {
         if (i) stream << ',';
         const auto& timing = timings[i];
-        stream << "\n    {\"layer\": " << timing.layer << ", \"kind\": \"" << timing.kind
+        stream << "\n    {\"sample\": " << timing.sample << ", \"layer\": " << timing.layer << ", \"kind\": \"" << timing.kind
                << "\", \"ns\": " << timing.ns << '}';
     }
     stream << "\n  ],\n";

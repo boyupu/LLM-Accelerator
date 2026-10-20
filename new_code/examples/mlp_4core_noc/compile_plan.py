@@ -10,8 +10,9 @@ from pathlib import Path
 import shutil
 import sys
 
-from generate_4core_noc import generate
 from partition import CostModel, lower_plan, parse_strategy, select_strategies, validate_model, validate_profile
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mlp"))
+from generate import generate
 
 
 def compile_model(model_path, folder, strategy="auto", layer_strategies=None, plan_path=None, cost_path=None,

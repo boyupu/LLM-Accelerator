@@ -90,6 +90,19 @@ uint64_t DRAMSim<T>::get_dram_latency() const {
     return timing_.comparable_memory ? timing_.base_cycles : 5;
 }
 
+template <typename T>
+void DRAMSim<T>::wait_memory(size_t bytes, bool read) {
+    for (uint64_t c = 0; c < get_dram_latency(); ++c)
+        wait(clk.posedge_event());
+    const uint64_t transfer = timing_.shared_bandwidth
+        ? timing_.shared_bandwidth->reserve(bytes, read)
+        : timing_.comparable_memory
+            ? static_cast<uint64_t>(std::ceil(bytes / timing_.bytes_per_cycle))
+            : bytes / (static_cast<uint64_t>(LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH) * sizeof(T));
+    for (uint64_t c = 0; c < transfer; ++c)
+        wait(clk.posedge_event());
+}
+
 // ---------------------------------------------------------------------------
 // arbiter_thread
 //   Triggered every rising clock edge. Scans all req_port[i] for new
@@ -168,12 +181,7 @@ void DRAMSim<T>::do_read(const PendingReq& pr) {
     // 2. Model DRAM access latency: base + transfer time
     const size_t bytes = pr.req->bf16 ? data_ptr->packed_bf16.size() * sizeof(uint16_t)
                                       : data_ptr->value.size() * sizeof(T);
-    const uint64_t transfer = timing_.comparable_memory
-        ? static_cast<uint64_t>(std::ceil(bytes / timing_.bytes_per_cycle))
-        : bytes / (static_cast<uint64_t>(LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH) * sizeof(T));
-    const uint64_t latency = get_dram_latency() + transfer;
-    for (uint64_t c = 0; c < latency; ++c)
-        wait(clk.posedge_event());
+    wait_memory(bytes, true);
 
     // 3. Send all data as a single packet via non-blocking write
     data_ptr->id    = pr.req->tid;
@@ -198,12 +206,7 @@ void DRAMSim<T>::do_write(const PendingReq& pr) {
 
     // 2. Model DRAM write latency: base + transfer time
     const size_t bytes = data_ptr->value.size() * sizeof(T);
-    const uint64_t transfer = timing_.comparable_memory
-        ? static_cast<uint64_t>(std::ceil(bytes / timing_.bytes_per_cycle))
-        : static_cast<uint64_t>(data_ptr->value.size()) / LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH;
-    const uint64_t latency = get_dram_latency() + transfer;
-    for (uint64_t c = 0; c < latency; ++c)
-        wait(clk.posedge_event());
+    wait_memory(bytes, false);
 
     // 3. Write all data to backing store at once
     data_manager_->write_data(pr.req->addr_ptr, data_ptr->value);

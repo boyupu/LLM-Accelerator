@@ -10,6 +10,10 @@ import json
 from pathlib import Path
 import re
 import struct
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from mlp_batch import input_samples
 
 
 @dataclass(frozen=True)
@@ -51,8 +55,9 @@ def ranges(length, cores):
 class CostModel:
     mac_lanes: int = 8
     array_pipeline: int = 5
-    dram_base: int = 5
-    dram_elements_per_cycle: int = 64
+    dram_base: int = 50
+    dram_transfer_bytes: int = 128
+    dram_transfer_cycles: int = 5
     dma_elements_per_cycle: int = 8
     dma_overhead: int = 5
     mesh_width: int = 8
@@ -66,7 +71,7 @@ class CostModel:
     instruction_overhead: int = 3
     phase_overhead: int = 5
     max_vector_elements: int = 2048
-    execution_profile_version: int = 2
+    execution_profile_version: int = 3
     weight_bank_bytes: int = 16384
     input_scratch_bytes: int = 4096
     output_scratch_bytes: int = 4096
@@ -94,7 +99,9 @@ class CostModel:
         values = dict(
             mac_lanes=constant(array, "MAC_LANES"),
             array_pipeline=constant(array, "COMPUTE_PIPELINE_CYCLES"),
-            dram_elements_per_cycle=constant("DRAM_sim/dram_params.h", "DRAM_BUS_BANDWIDTH"),
+            dram_base=constant("DRAM_sim/dram_params.h", "MLP_DRAM_BASE_CYCLES"),
+            dram_transfer_bytes=constant("DRAM_sim/dram_params.h", "MLP_DRAM_TRANSFER_BYTES"),
+            dram_transfer_cycles=constant("DRAM_sim/dram_params.h", "MLP_DRAM_TRANSFER_CYCLES"),
             dma_elements_per_cycle=min(constant(dma, "RBW"), constant(dma, "WBW")),
             dma_overhead=constant(dma, "overhead"),
             mesh_width=constant(noc, "MESH_WIDTH"),
@@ -106,7 +113,7 @@ class CostModel:
             silu_latency=constant(vec, "SILU_LATENCY"),
             silu_overhead=constant(vec, "SILU_OVERHEAD"),
             max_vector_elements=constant(vec, "NUM_UNIT") * constant(vec, "BUFFER_SIZE"),
-            execution_profile_version=2,
+            execution_profile_version=3,
             weight_bank_bytes=4 * constant(array, "RESIDENT_WEIGHT_ELEMENTS"),
             input_scratch_bytes=constant(array, "MLP_INPUT_SCRATCH_BYTES"),
             output_scratch_bytes=constant(array, "MLP_OUTPUT_SCRATCH_BYTES"),
@@ -116,7 +123,8 @@ class CostModel:
         if overrides:
             if not isinstance(overrides, dict) or overrides.keys() - asdict(cls()).keys():
                 raise ValueError("Cost model must be an object with known CostModel fields")
-            for field in ("execution_profile_version", "weight_bank_bytes", "input_scratch_bytes", "output_scratch_bytes"):
+            for field in ("execution_profile_version", "weight_bank_bytes", "input_scratch_bytes", "output_scratch_bytes",
+                          "dram_base", "dram_transfer_bytes", "dram_transfer_cycles"):
                 if field in overrides and overrides[field] != values[field]:
                     raise ValueError(f"{field} must match the runtime hardware; change hardware constants and rebuild")
             values.update(overrides)
@@ -128,11 +136,24 @@ class CostModel:
                 raise ValueError(f"Cost parameter {key} must be a positive integer")
         return result
 
+    def dram_transfer(self, bytes):
+        return (bytes * self.dram_transfer_cycles + self.dram_transfer_bytes - 1) // self.dram_transfer_bytes
+
+    def instruction_bus_cycles(self, line):
+        words = line.split()
+        if words[0] == "DRAM":
+            return self.dram_transfer(int(words[-1]))
+        if words[0] == "ARRAY":
+            rows, cols = map(int, words[2:4])
+            tile_rows = self.weight_bank_bytes // (4 * cols)
+            return sum(self.dram_transfer(min(tile_rows, rows - first) * cols * 4)
+                       for first in range(0, rows, tile_rows))
+        return 0
+
     def instruction(self, line):
         words = line.split()
         if words[0] == "DRAM":
-            elements = int(words[-1]) // 4
-            cost = self.dram_base + elements // self.dram_elements_per_cycle
+            cost = self.dram_base + self.dram_transfer(int(words[-1]))
         elif words[0] == "DMA":
             cost = self.dma_overhead + (int(words[-2]) + self.dma_elements_per_cycle - 1) // self.dma_elements_per_cycle
         elif words[0] == "ARRAY":
@@ -145,7 +166,7 @@ class CostModel:
             cost = rows * ((cols + self.mac_lanes - 1) // self.mac_lanes) + self.array_pipeline
             for first in range(0, rows, tile_rows):
                 elements = min(tile_rows, rows - first) * cols
-                cost += (self.dram_base + elements // self.dram_elements_per_cycle
+                cost += (self.dram_base + self.dram_transfer(elements * 4)
                          + self.weight_fill_overhead
                          + (elements + self.weight_fill_elements_per_cycle - 1) // self.weight_fill_elements_per_cycle)
         elif words[0] == "VECTOR":
@@ -169,13 +190,18 @@ class CostModel:
                     for lines in phase["programs"].values()]
         # One transfer per phase: sender -> network -> receiver form a chain.
         work = sum(programs) if phase["noc_bytes"] else max(programs)
+        bus_work = sum(self.instruction_bus_cycles(line)
+                       for lines in phase["programs"].values() for line in lines)
+        # Shared bus lower bound, not a cycle-accurate replay of overlap/queues.
+        if bus_work:
+            work = max(work, self.dram_base + bus_work)
         return work + self.phase_overhead
 
 
 def validate_model(model):
     if model.get("dtype") != "float32" or not model.get("input") or not model.get("layers"):
         raise ValueError("Expected a nonempty float32 MLP model")
-    rows = len(model["input"])
+    rows = len(input_samples(model)[0])
     for layer in model["layers"]:
         cols = len(layer["bias"])
         if not cols or len(layer["weight"]) != rows or any(len(row) != cols for row in layer["weight"]):
@@ -324,20 +350,20 @@ def model_signature(model):
 def local_cost(model, index, strategy, cost, measured=None):
     if measured is not None:
         return measured["layers"][index]["candidates"][strategy.name]["local_cycles"]
-    return estimate(cost, layer_phases(model, index, strategy))
+    return len(input_samples(model)) * estimate(cost, layer_phases(model, index, strategy))
 
 
 def reshard_cost(model, index, previous, following, cost, measured=None):
     if measured is not None:
         return measured["boundaries"][index]["transitions"][f"{previous.name}->{following.name}"]["cycles"]
-    return estimate(cost, boundary_phases(index, shape(model, index + 1)[0], previous,
+    return len(input_samples(model)) * estimate(cost, boundary_phases(index, shape(model, index + 1)[0], previous,
                                          following, shape(model, index + 1)[1]))
 
 
 def final_cost(model, strategy, cost, measured=None):
     if measured is not None:
         return measured["layers"][-1]["candidates"][strategy.name]["terminal_cycles"]
-    return estimate(cost, export_phases(model, strategy))
+    return len(input_samples(model)) * estimate(cost, export_phases(model, strategy))
 
 
 def path_cost(model, strategies, cost, measured=None):
@@ -412,6 +438,8 @@ def save_floats(path, values):
 def lower_plan(folder, model, strategies, cost, audit, measured=None):
     phases = []
     layers = []
+    samples = input_samples(model)
+    batch = len(samples)
     for index, strategy in enumerate(strategies):
         rows, cols = shape(model, index)
         number = index + 1
@@ -432,7 +460,8 @@ def lower_plan(folder, model, strategies, cost, audit, measured=None):
                 save_floats(folder / f"plan_bias{number}_c{core}.bin", layer["bias"][start:end])
             save_floats(folder / f"plan_weight{number}_c{core}.bin", weights)
             if index == 0:
-                save_floats(folder / f"plan_input_c{core}.bin", model["input"][input_range[0]:input_range[1]])
+                save_floats(folder / f"plan_input_c{core}.bin",
+                            [v for sample in samples for v in sample[input_range[0]:input_range[1]]])
             shards.append({"core": core, "input_range": input_range, "output_range": output_range,
                            "weight_bytes": len(weights) * 4,
                            "weight_tile_rows": cost.weight_bank_bytes // (4 * (output_range[1] - output_range[0])),
@@ -444,10 +473,28 @@ def lower_plan(folder, model, strategies, cost, audit, measured=None):
                        "cores": strategy.cores, "name": strategy.name, "shards": shards,
                        "output_layout": "sharded" if strategy.axis == "output" and strategy.cores > 1 else "root"})
     phases += export_phases(model, strategies[-1])
-    manifest = [f"MLP_PLAN 2 4 {len(layers)}",
+    single_phases = phases
+    phases = []
+    for sample in range(batch):
+        for item in single_phases:
+            programs = {}
+            for core, lines in item["programs"].items():
+                program = []
+                for line in lines:
+                    words = line.split()
+                    if words[0] == "DRAM" and item["kind"] in ("input", "export"):
+                        words[3] = str(sample * int(words[4]))
+                    program.append(" ".join(words))
+                programs[core] = program
+            phases.append(dict(item, layer=item["layer"] + sample * len(layers),
+                               sample=sample, programs=programs))
+    manifest = [f"MLP_PLAN {3 if batch > 1 else 2} 4 {len(layers) * batch}",
                 f"MEMORY {cost.weight_bank_bytes} {cost.input_scratch_bytes} {cost.output_scratch_bytes}"]
-    for layer in layers:
-        manifest.append(f"LAYER {layer['layer']} {layer['input_dim']} {layer['output_dim']} {layer['name']}")
+    if batch > 1:
+        manifest.append(f"BATCH {batch} {len(layers)}")
+    for sample in range(batch):
+        for layer in layers:
+            manifest.append(f"LAYER {sample * len(layers) + layer['layer']} {layer['input_dim']} {layer['output_dim']} {layer['name']}")
     lowered = []
     for index, item in enumerate(phases):
         files = {}
@@ -463,14 +510,16 @@ def lower_plan(folder, model, strategies, cost, audit, measured=None):
         lowered.append({key: value for key, value in item.items() if key != "programs"} |
                        {"instructions": files, "estimated_cycles": estimated})
     (folder / "plan_idle.txt").write_text("# All physical cores start idle; the manifest drives execution.\n", encoding="ascii")
-    plan = {"version": 1, "physical_cores": 4, "dtype": "float32", "batch_size": 1,
+    plan = {"version": 1, "physical_cores": 4, "dtype": "float32", "batch_size": batch,
+            "batch_execution": "serial_samples",
             "optimizer": "dynamic_programming" if audit else "manual",
             "cost_model": asdict(cost),
             "memory_profile": "bounded-array-v2",
+            "dram_profile": "shared-bandwidth-v1",
             "memory_limits": {"weight_bank_bytes_per_core": cost.weight_bank_bytes,
                               "input_scratch_bytes_per_core": cost.input_scratch_bytes,
                               "output_scratch_bytes_per_core": cost.output_scratch_bytes},
-            "cost_model_note": "Bounded Array weight bank and input/output scratch; weights stream in row tiles with DRAM/fill time. Instruction overlap and dispatch are approximate. Legacy per-core DRAM timing remains, not calibrated hardware.",
+            "cost_model_note": "Bounded Array buffers; row-tiled weights. All cores share a 25.6 GB/s read/write bus with 50-cycle base latency. Analytical phases include a shared-bus lower bound; queue overlap and dispatch remain approximate. SystemC profiles measure actual contention in this model, not calibrated silicon.",
             "estimated_cycles": sum(item["estimated_cycles"] for item in lowered),
             "selection_cost_source": "systemc_profile" if measured is not None else "analytical",
             "selection_cost_cycles": path_cost(model, strategies, cost, measured),
@@ -479,6 +528,7 @@ def lower_plan(folder, model, strategies, cost, audit, measured=None):
             "runtime_manifest": "execution_plan.txt"}
     if measured is not None:
         plan["profile_costs"] = "profiled_costs.json"
+        plan["profile_measurement_batch_size"] = measured.get("measurement_batch_size", batch)
     (folder / "partition_plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="ascii")
     # Publish the executable schedule last, so incomplete compilation cannot run.
     (folder / "execution_plan.txt").write_text("\n".join(manifest) + "\n", encoding="ascii")

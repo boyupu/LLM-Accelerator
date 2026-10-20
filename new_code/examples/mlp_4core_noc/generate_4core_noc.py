@@ -27,6 +27,10 @@ import math
 from pathlib import Path
 import random
 import struct
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from mlp_batch import input_samples
 
 
 NUM_CORES = 4
@@ -531,6 +535,11 @@ def generate(folder):
             encoding="utf-8"
         )
     )
+
+    if len(input_samples(model)) > 1:
+        # Use the same MainCtrl executor for fixed output4 and automatic plans.
+        from compile_plan import compile_model
+        return compile_model(model_path, folder, strategy="output4")
 
 
     if model.get("dtype") != "float32":
