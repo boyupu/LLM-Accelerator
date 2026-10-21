@@ -25,14 +25,15 @@ using DRAMAddrPtr_t = std::shared_ptr<DRAMAddr_t>;
 
 class Req_t: public LLM_SIM_INST::BaseInst_t {
     public:
-        explicit Req_t(DRAMAddrPtr_t addr_ptr, uint64_t len, bool is_read) : 
-        addr_ptr(addr_ptr), len(len), is_read(is_read) {LLM_SIM_INST::BaseInst_t::type_ = LLM_SIM_INST::InstType_t::DRAM; }
+        explicit Req_t(DRAMAddrPtr_t addr_ptr, uint64_t len, bool is_read, bool bf16 = false) :
+        addr_ptr(addr_ptr), len(len), is_read(is_read), bf16(bf16) {LLM_SIM_INST::BaseInst_t::type_ = LLM_SIM_INST::InstType_t::DRAM; }
         uint64_t tid = 0; // transaction id for tracking request-response pairs
         
         const DRAMAddrPtr_t addr_ptr; // address for accessing value
         // std::vector<T> data; // value from DRAM or for writing
         const uint64_t len;
         const bool is_read; // true for read request, false for write request      
+        const bool bf16; // Packed 16-bit weight reads; other requests remain legacy FP32.
 };
 
 using ReqPtr_t = std::shared_ptr<Req_t>;

@@ -27,6 +27,10 @@ import math
 from pathlib import Path
 import random
 import struct
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from mlp_batch import input_samples
 
 
 NUM_CORES = 4
@@ -507,6 +511,10 @@ def generate_broadcast_instructions(folder, layer_number, length, next_cols):
 
 def generate(folder):
 
+    # Explicit legacy regeneration must not accidentally run a stale plan.
+    (folder / "execution_plan.txt").unlink(missing_ok=True)
+    (folder / "partition_plan.json").unlink(missing_ok=True)
+
     # --------------------------------------------------------
     # 1. Read model.json
     # --------------------------------------------------------
@@ -527,6 +535,11 @@ def generate(folder):
             encoding="utf-8"
         )
     )
+
+    if len(input_samples(model)) > 1:
+        # Use the same MainCtrl executor for fixed output4 and automatic plans.
+        from compile_plan import compile_model
+        return compile_model(model_path, folder, strategy="output4")
 
 
     if model.get("dtype") != "float32":

@@ -1,0 +1,54 @@
+[
+  {
+    "stage": "8-lane FP32 基準",
+    "label": "8-lane FP32\n基準",
+    "mode": "baseline",
+    "source": "model/full_transformer_2l_4h_32d/baseline_comparison.json",
+    "cycles": 58659,
+    "modeled_us": 58.659,
+    "saved_us_from_previous": 0.0,
+    "latency_reduction_percent": 0.0,
+    "speedup_vs_previous": 1.0,
+    "speedup_vs_initial": 1.0,
+    "weight_read_bytes": 349184
+  },
+  {
+    "stage": "常駐權重 LOAD/REUSE",
+    "label": "常駐權重\nLOAD / REUSE",
+    "mode": "resident",
+    "source": "model/full_transformer_2l_4h_32d/resident_comparison.json",
+    "cycles": 57822,
+    "modeled_us": 57.822,
+    "saved_us_from_previous": 0.837,
+    "latency_reduction_percent": 1.4268910141666202,
+    "speedup_vs_previous": 1.014475459167791,
+    "speedup_vs_initial": 1.014475459167791,
+    "weight_read_bytes": 91136
+  },
+  {
+    "stage": "SiLU / MUL 算子融合",
+    "label": "SiLU / MUL\n算子融合",
+    "mode": "fused",
+    "source": "model/full_transformer_2l_4h_32d/fused_comparison.json",
+    "cycles": 57446,
+    "modeled_us": 57.446,
+    "saved_us_from_previous": 0.376,
+    "latency_reduction_percent": 0.6502715229497413,
+    "speedup_vs_previous": 1.0065452773039028,
+    "speedup_vs_initial": 1.0211154823660482,
+    "weight_read_bytes": 91136
+  },
+  {
+    "stage": "混合 BF16 投影",
+    "label": "混合 BF16\n投影",
+    "mode": "bf16",
+    "source": "model/full_transformer_2l_4h_32d_bf16/bf16_comparison.json",
+    "cycles": 57318,
+    "modeled_us": 57.318,
+    "saved_us_from_previous": 0.128,
+    "latency_reduction_percent": 0.22281795077115918,
+    "speedup_vs_previous": 1.002233155378764,
+    "speedup_vs_initial": 1.0233957918978331,
+    "weight_read_bytes": 50176
+  }
+]

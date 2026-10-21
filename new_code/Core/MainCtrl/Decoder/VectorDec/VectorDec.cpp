@@ -7,7 +7,7 @@
 using namespace LLM_SIM_INST;
 
 // Text format: VECTOR <mode_str> <dim>
-// mode_str: RMS | ROPE | SOFTMAX | SILU | ADD | MUL
+// mode_str: RMS | RMS_NORM | ROPE | SOFTMAX | SILU | ADD | MUL | SILU_MUL
 
 static std::mt19937& vecRng() {
     static std::mt19937 rng(43);
@@ -36,6 +36,7 @@ BaseInstPtr_t VectorDec::decode(const std::string& inst_str) {
     else if (mode_str == "SILU")    mode = VectorInst_t::VectorMode_t::SILU;
     else if (mode_str == "ADD")     mode = VectorInst_t::VectorMode_t::ADD;
     else if (mode_str == "MUL")     mode = VectorInst_t::VectorMode_t::MUL;
+    else if (mode_str == "SILU_MUL") mode = VectorInst_t::VectorMode_t::SILU_MUL;
 
-    return std::make_shared<VectorInst_t>(mode, dim);
+    return std::make_shared<VectorInst_t>(mode, dim, mode_str == "RMS_NORM");
 }

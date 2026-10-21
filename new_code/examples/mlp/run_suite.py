@@ -8,6 +8,7 @@ import platform
 import subprocess
 
 from generate import generate, random_model
+from mlp_batch import input_samples, with_batch_size
 
 
 SPECS = [
@@ -28,7 +29,7 @@ def write_summary(root, records):
         "note": "CPU wall time versus placeholder accelerator modeled time, not validated hardware speedup",
         "models": records,
     }, indent=2) + "\n", encoding="utf-8")
-    fields = ["name", "dimensions", "activation", "parameters", "macs", "cpu_ns",
+    fields = ["name", "dimensions", "batch_size", "activation", "parameters", "macs", "cpu_ns",
               "modeled_ns", "cpu_over_modeled_ratio", "simulator_host_ms", "pass"]
     with (root / "comparison.csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")
@@ -36,10 +37,10 @@ def write_summary(root, records):
         writer.writerows(records)
     lines = [
         "# MLP CPU and Accelerator Comparison", "",
-        "Fixed random float32 models, seed 42, batch size 1. Output layers are linear.", "",
+        "Fixed random float32 models, seed 42. Batch sizes are recorded per model; times are per complete batch. Output layers are linear.", "",
         "CPU: measured single-thread C++ inference, tensors resident in memory; no file I/O.",
         "Accelerator: modeled time at an assumed 1 GHz, including DMA/DRAM and completion drain.",
-        "Array latency is fixed; physical capacity and tiling are not modeled.",
+        "Array uses a finite MAC-lane schedule; physical capacity and spatial tiling are not fully modeled.",
         "CPU/modeled ratios are illustrative and are NOT validated hardware speedups.", "",
         "| Dimensions | Hidden Activation | CPU (us) | Modeled Accelerator (us) | CPU / Modeled | Output Check |",
         "|---|---|---:|---:|---:|---|",
@@ -67,6 +68,15 @@ def write_summary(root, records):
                   "executes QK -> Softmax -> SV with separate CPU and modeled timing reports.", ""]
     if (root / "attention_comparison.md").exists():
         lines += ["[Attention token sweep](attention_comparison.md) compares 16 to 2048 cached tokens.", ""]
+    if (root / "transformer_block_32_64_16/README.md").exists():
+        lines += ["## Transformer Block", "",
+                  "[Single-head decode block](transformer_block_32_64_16/README.md) includes full-block stage checks and profiling.", ""]
+    if (root / "qkv_weight_reuse_32_96_8/comparison.md").exists():
+        lines += ["## BOYU Resident Weight Architecture", "",
+                  "[Core weight-reuse experiment](qkv_weight_reuse_32_96_8/comparison.md) compares old and new Array behavior.", ""]
+    if (root / "full_transformer_2l_4h_32d/README.md").exists():
+        lines += ["## Complete Transformer", "",
+                  "[Full 2-layer, 4-head decoder](full_transformer_2l_4h_32d/README.md) uses resident weights and checks embedding through logits.", ""]
     (root / "README.md").write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -88,11 +98,11 @@ def main():
         folder.mkdir(exist_ok=True)
         model_path = folder / "model.json"
         if not model_path.exists():
-            model_path.write_text(json.dumps(random_model(dims, 42, activation), indent=2) + "\n",
+            model_path.write_text(json.dumps(with_batch_size(random_model(dims, 42, activation), 32), indent=2) + "\n",
                                   encoding="ascii")
         else:
             existing = json.loads(model_path.read_text(encoding="utf-8"))
-            actual_dims = [len(existing["input"])] + [len(layer["bias"]) for layer in existing["layers"]]
+            actual_dims = [len(input_samples(existing)[0])] + [len(layer["bias"]) for layer in existing["layers"]]
             activations = [layer["activation"] for layer in existing["layers"]]
             if actual_dims != dims or activations != [activation] * (len(dims) - 2) + ["none"] or existing.get("seed") != 42:
                 raise ValueError(f"Existing model does not match suite configuration: {model_path}")

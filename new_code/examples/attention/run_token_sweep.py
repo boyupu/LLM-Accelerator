@@ -43,7 +43,7 @@ def main():
               "Warmup and repetition counts adapt to MAC count and are stored in each comparison.json.",
               "Modeled accelerator: assumed 1 GHz, includes DRAM/DMA, computation, write-back and drain.",
               "Softmax Cycles are calculated from the existing latency formula, not measured stage occupancy.",
-              "Array latency remains fixed; capacity/tiling and real hardware costs are not fully modeled.",
+              "Array uses a finite MAC-lane schedule; capacity/tiling and real hardware costs are not fully modeled.",
               "These values do not establish hardware speedup. CPU timing varies between runs.", "",
               "## Rerun", "", "From the repository root in WSL:", "", "```bash",
               "python3 new_code/examples/attention/run_token_sweep.py", "```", "",

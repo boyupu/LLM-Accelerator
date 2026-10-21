@@ -17,7 +17,8 @@ static LLM_SIM_DATA::DataPtr_t<T> make_empty_data() {
 // Constructor
 // ─────────────────────────────────────────────────────────────────────────────
 template <typename T>
-Core<T>::Core(sc_module_name name, const std::string& inst_file, int router_id)
+Core<T>::Core(sc_module_name name, const std::string& inst_file, int router_id,
+              bool bounded_mlp, LLM_SIM_DRAM::TimingConfig dram_timing)
     : sc_module(name),
       // ── Instruction channels (buffer) ──────────────────────────────────
       mc_array_inst_ch("mc_array_inst_ch"),
@@ -68,10 +69,10 @@ Core<T>::Core(sc_module_name name, const std::string& inst_file, int router_id)
 {
     // ── Instantiate sub-modules ────────────────────────────────────────────
     main_ctrl   = new MainCtrl    ("MainCtrl",   inst_file);
-    array_unit  = new ArrayUnit<T> ("ArrayUnit",  0);
+    array_unit  = new ArrayUnit<T> ("ArrayUnit",  0, bounded_mlp);
     vector_unit = new VectorUnit<T>("VectorUnit", 0);
-    dma_unit    = new ::DMA<T>     ("DMA");
-    dram_sim    = new DRAMSim<T>   ("DRAMSim",    data_manager);
+    dma_unit    = new ::DMA<T>     ("DMA", bounded_mlp);
+    dram_sim    = new DRAMSim<T>   ("DRAMSim",    data_manager, LLM_SIM_DRAM::NUM_SRC, dram_timing);
     router      = new Router<T>    ("Router",      router_id);
 
     // ── Clock ──────────────────────────────────────────────────────────────

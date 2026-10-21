@@ -165,6 +165,11 @@ set_target_properties(test_dram PROPERTIES
 # -----------------------------------------------------------------------
 # Router unit test
 # -----------------------------------------------------------------------
+add_executable(test_shared_dram test_shared_dram.cpp)
+target_link_libraries(test_shared_dram PRIVATE dram_sim_lib)
+set_target_properties(test_shared_dram PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
 add_executable(test_router test_router.cpp)
 
 target_include_directories(test_router PRIVATE

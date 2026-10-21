@@ -1,0 +1,5 @@
+﻿stage,mode,source,cycles,modeled_us,saved_us_from_previous,latency_reduction_percent,speedup_vs_previous,speedup_vs_initial,weight_read_bytes
+8-lane FP32 基準,baseline,model/full_transformer_2l_4h_32d/baseline_comparison.json,58659,58.659,0.0,0.0,1.0,1.0,349184
+常駐權重 LOAD/REUSE,resident,model/full_transformer_2l_4h_32d/resident_comparison.json,57822,57.822,0.837,1.4268910141666202,1.014475459167791,1.014475459167791,91136
+SiLU / MUL 算子融合,fused,model/full_transformer_2l_4h_32d/fused_comparison.json,57446,57.446,0.376,0.6502715229497413,1.0065452773039028,1.0211154823660482,91136
+混合 BF16 投影,bf16,model/full_transformer_2l_4h_32d_bf16/bf16_comparison.json,57318,57.318,0.128,0.22281795077115918,1.002233155378764,1.0233957918978331,50176

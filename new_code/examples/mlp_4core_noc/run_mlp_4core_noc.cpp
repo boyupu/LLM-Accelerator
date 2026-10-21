@@ -58,182 +58,9 @@ static std::vector<float> load(const std::string& path)
 // CPU reference
 // ============================================================
 
-struct CpuLayer
-{
-    size_t rows;
-    size_t cols;
-    bool silu;
-
-    std::vector<float> weight;
-    std::vector<float> bias;
-    std::vector<float> output;
-};
-
-
-class CpuMlp
-{
-public:
-    std::vector<float> input = load("input.bin");
-    std::vector<CpuLayer> layers;
-
-    CpuMlp()
-    {
-        std::ifstream manifest("cpu_model.txt");
-
-        if (!manifest)
-            throw std::runtime_error(
-                "Cannot open cpu_model.txt; run generate_4core_noc.py first"
-            );
-
-        std::string line;
-        size_t dim = input.size();
-
-        while (std::getline(manifest, line))
-        {
-            if (line.empty())
-                continue;
-
-            std::istringstream fields(line);
-
-            size_t rows;
-            size_t cols;
-
-            std::string activation;
-            std::string weight_path;
-            std::string bias_path;
-            std::string extra;
-
-            if (!(fields
-                    >> rows
-                    >> cols
-                    >> activation
-                    >> weight_path
-                    >> bias_path)
-                ||
-                (fields >> extra)
-                ||
-                rows != dim
-                ||
-                cols == 0
-                ||
-                (activation != "silu"
-                 && activation != "none"))
-            {
-                throw std::runtime_error(
-                    "Invalid CPU layer description"
-                );
-            }
-
-            auto weight = load(weight_path);
-            auto bias = load(bias_path);
-
-            if (weight.size() / cols != rows
-                ||
-                weight.size() % cols
-                ||
-                bias.size() != cols)
-            {
-                throw std::runtime_error(
-                    "CPU tensor shape mismatch"
-                );
-            }
-
-            layers.push_back({
-                rows,
-                cols,
-                activation == "silu",
-                std::move(weight),
-                std::move(bias),
-                std::vector<float>(cols)
-            });
-
-            dim = cols;
-        }
-
-        if (layers.empty())
-            throw std::runtime_error(
-                "CPU model has no layers"
-            );
-    }
-
-
-#if defined(__GNUC__) || defined(__clang__)
-    __attribute__((noinline))
-#elif defined(_MSC_VER)
-    __declspec(noinline)
-#endif
-
-    const std::vector<float>& infer()
-    {
-        const auto* values = &input;
-
-        for (auto& layer : layers)
-        {
-            std::fill(
-                layer.output.begin(),
-                layer.output.end(),
-                0.0f
-            );
-
-            for (size_t row = 0;
-                 row < layer.rows;
-                 ++row)
-            {
-                for (size_t col = 0;
-                     col < layer.cols;
-                     ++col)
-                {
-                    layer.output[col] +=
-                        (*values)[row]
-                        *
-                        layer.weight[
-                            row * layer.cols + col
-                        ];
-                }
-            }
-
-            for (size_t col = 0;
-                 col < layer.cols;
-                 ++col)
-            {
-                float value =
-                    layer.output[col]
-                    +
-                    layer.bias[col];
-
-                if (layer.silu)
-                {
-                    const float exp_value =
-                        std::exp(
-                            value >= 0
-                                ? -value
-                                : value
-                        );
-
-                    const float sigmoid =
-                        value >= 0
-                            ? 1.0f /
-                              (1.0f + exp_value)
-                            : exp_value /
-                              (1.0f + exp_value);
-
-                    value *= sigmoid;
-                }
-
-                layer.output[col] = value;
-            }
-
-            values = &layer.output;
-        }
-
-        return *values;
-    }
-};
-
-
-// ============================================================
-// CPU timing
-// ============================================================
+#include "utils/mlp_reference.h"
+using CpuLayer = LLM_SIM_MLP::CpuLayer;
+using CpuMlp = LLM_SIM_MLP::CpuMlp;
 
 struct CpuTiming
 {
@@ -490,6 +317,8 @@ static void waitForActiveCores(
 }
 
 
+#include "PlannedExecution.h"
+
 // ============================================================
 // Remove old outputs
 // ============================================================
@@ -564,6 +393,7 @@ int sc_main(int argc, char* argv[])
         std::filesystem::current_path(
             folder
         );
+        std::filesystem::remove("comparison_4core.json");
 
 
         // ----------------------------------------------------
@@ -581,12 +411,17 @@ int sc_main(int argc, char* argv[])
         const size_t number_of_layers =
             cpu.layers.size();
 
+        const auto execution_plan = loadExecutionPlan(cpu.layers, cpu.batch_size);
+        const bool planned = execution_plan.enabled;
+        if (cpu.batch_size > 1 && !planned)
+            throw std::runtime_error("Batched MLP requires a compiled plan; regenerate model instructions");
+
         size_t macs = 0;
         size_t parameters = 0;
 
         std::ostringstream dimensions;
 
-        dimensions << cpu.input.size();
+        dimensions << cpu.layers.front().rows;
 
         for (const auto& layer : cpu.layers)
         {
@@ -602,13 +437,15 @@ int sc_main(int argc, char* argv[])
                 << layer.cols;
         }
 
+        macs *= cpu.batch_size;
         const auto cpu_timing =
             benchmark(cpu, macs);
 
 
         std::cout
             << "\n========================================\n"
-            << "4-Core MLP Simulator (NoC Gather + Broadcast)\n"
+            << (planned ? "4-Core MLP Simulator (Compiled Partition Plan)\n"
+                        : "4-Core MLP Simulator (NoC Gather + Broadcast)\n")
             << "Model: "
             << dimensions.str()
             << "\nLayers: "
@@ -627,6 +464,9 @@ int sc_main(int argc, char* argv[])
         // Determine Layer 1 active cores
         // ====================================================
 
+        std::vector<std::string> first_instruction(NUM_CORES, "plan_idle.txt");
+
+        if (!planned) {
         const auto first_ranges =
             getCoreRanges(
                 cpu.layers[0].cols
@@ -655,11 +495,6 @@ int sc_main(int argc, char* argv[])
         // A Core needs an initial instruction file.
         // ----------------------------------------------------
 
-        std::vector<std::string>
-            first_instruction(
-                NUM_CORES
-            );
-
         for (size_t core = 0;
              core < NUM_CORES;
              ++core)
@@ -675,23 +510,14 @@ int sc_main(int argc, char* argv[])
             }
             else
             {
-                /*
-                 * This case only occurs when the first layer
-                 * has fewer than four outputs.
-                 *
-                 * We still need a valid initial program for
-                 * every physical Core.
-                 *
-                 * For our current target models such as
-                 * 4->8->2 and
-                 * 1024->512->256->128->20,
-                 * all four cores are active in Layer 1.
-                 */
-                throw std::runtime_error(
-                    "Generic runner currently requires "
-                    "at least 4 outputs in the first layer"
-                );
+                // An empty program lets an unused physical core remain idle.
+                const std::string filename = "legacy_idle.txt";
+                std::ofstream idle_program(filename);
+                idle_program << "# Idle physical core\n";
+                if (!idle_program) throw std::runtime_error("Cannot write idle program");
+                first_instruction[core] = filename;
             }
+        }
         }
 
 
@@ -707,28 +533,35 @@ int sc_main(int argc, char* argv[])
             SC_NS
         );
 
+        LLM_SIM_DRAM::TimingConfig dram_timing;
+        dram_timing.comparable_memory = true;
+        dram_timing.base_cycles = LLM_SIM_DRAM::MLP_DRAM_BASE_CYCLES;
+        dram_timing.bytes_per_cycle = static_cast<double>(LLM_SIM_DRAM::MLP_DRAM_TRANSFER_BYTES)
+                                      / LLM_SIM_DRAM::MLP_DRAM_TRANSFER_CYCLES;
+        dram_timing.shared_bandwidth = std::make_shared<LLM_SIM_DRAM::SharedBandwidth>(
+            dram_timing.bytes_per_cycle, sc_time(1, SC_NS));
         Core<float> core0(
             "core0",
             first_instruction[0],
-            0
+            0, true, dram_timing
         );
 
         Core<float> core1(
             "core1",
             first_instruction[1],
-            1
+            1, true, dram_timing
         );
 
         Core<float> core2(
             "core2",
             first_instruction[2],
-            2
+            2, true, dram_timing
         );
 
         Core<float> core3(
             "core3",
             first_instruction[3],
-            3
+            3, true, dram_timing
         );
 
         core0.clk(clk);
@@ -772,11 +605,12 @@ int sc_main(int argc, char* argv[])
         std::cout
             << "NoC connected: Core 0..3 -> mesh nodes 0..3; "
             << LLM_SIM_NOC::NODE_NUM << " nodes, shared 1 ns clock.\n"
-            << "Sequential NoC Gather and unicast Broadcast enabled.\n";
+            << (planned ? "Compiled phase schedule enabled.\n"
+                        : "Sequential NoC Gather and unicast Broadcast enabled.\n");
 
         // Check all phase files before starting simulation or removing outputs.
         // Filenames follow the generator contract documented in gather_plan.json.
-        for (size_t layer = 1; layer <= number_of_layers; ++layer) {
+        if (!planned) for (size_t layer = 1; layer <= number_of_layers; ++layer) {
             const auto ranges = getCoreRanges(cpu.layers[layer - 1].cols);
             const std::string prefix = "layer" + std::to_string(layer);
             std::vector<std::string> files = {
@@ -825,12 +659,17 @@ int sc_main(int argc, char* argv[])
         std::vector<double> gather_times_ns;
         std::vector<double> export_times_ns;
         std::vector<double> broadcast_times_ns;
+        std::vector<PhaseTiming> phase_timings;
 
 
         // ====================================================
         // Execute every layer
         // ====================================================
 
+        if (planned) {
+            phase_timings = executePlan(execution_plan, cores, noc, layer_times_ns,
+                gather_times_ns, broadcast_times_ns, export_times_ns);
+        } else {
         for (size_t layer_index = 0;
              layer_index < number_of_layers;
              ++layer_index)
@@ -1042,6 +881,7 @@ int sc_main(int argc, char* argv[])
                       << export_times_ns.back() << " ns\n";
 
         }
+        }
 
 
         // ====================================================
@@ -1209,6 +1049,12 @@ int sc_main(int argc, char* argv[])
         // ====================================================
 
         std::ostringstream report;
+        report << "Array memory per core: " << LLM_SIM_ARRAY::RESIDENT_WEIGHT_BYTES
+               << " B weight bank, " << LLM_SIM_ARRAY::MLP_INPUT_SCRATCH_BYTES
+               << " B input scratch, " << LLM_SIM_ARRAY::MLP_OUTPUT_SCRATCH_BYTES
+               << " B output scratch; oversized weights use row tiles.\n"
+               << "DRAM: all cores/read/write paths share 25.6 GB/s total; "
+                  "50-cycle base latency, ready transfers use one FCFS bus.\n";
 
         report
             << std::fixed
@@ -1231,7 +1077,7 @@ int sc_main(int argc, char* argv[])
             << '\n'
 
             << "CPU baseline: single-thread C++ "
-               "float32, resident weights, batch size 1\n"
+               "float32, resident weights, batch size " << cpu.batch_size << "\n"
 
             << "CPU median batch-average inference time: "
             << cpu_timing.ns
@@ -1242,14 +1088,22 @@ int sc_main(int argc, char* argv[])
              i < layer_times_ns.size();
              ++i)
         {
+            double reduction_ns = 0;
+            if (planned) {
+                report << "Layer " << i + 1 << " strategy: " << execution_plan.strategies[i] << '\n';
+                for (const auto& timing : phase_timings)
+                    if (timing.layer == i + 1 && timing.kind == "reduction") reduction_ns += timing.ns;
+            }
             report
                 << "Layer "
                 << i + 1
                 << " modeled time: "
                 << layer_times_ns[i]
                 << " ns (Gather " << gather_times_ns[i]
-                << " ns, Broadcast " << broadcast_times_ns[i]
-                << " ns, DRAM export " << export_times_ns[i] << " ns)\n";
+                << (planned ? " ns, Reshard " : " ns, Broadcast ") << broadcast_times_ns[i]
+                << " ns, DRAM export " << export_times_ns[i] << " ns";
+            if (planned) report << ", Reduction " << reduction_ns << " ns";
+            report << ")\n";
         }
 
 
@@ -1270,8 +1124,11 @@ int sc_main(int argc, char* argv[])
             )
             << " (absolute tolerance 1e-5)\n"
 
-            << "Merge: sequential NoC Gather into Core 0 DMA K_BUFFER.\n"
-            << "Next-layer handoff: sequential unicast Broadcast through NoC.\n"
+            << (planned ? "Execution: partition_plan.json lowered to execution_plan.txt; static phases use existing instructions.\n"
+                          "Each MainCtrl loads its local plan once and dispatches the next phase on a cluster barrier.\n"
+                          "Input shards are reduced before bias and activation; compatible output/input shards stay local.\n"
+                        : "Merge: sequential NoC Gather into Core 0 DMA K_BUFFER.\n"
+                          "Next-layer handoff: sequential unicast Broadcast through NoC.\n")
             << "Gather/Broadcast times include DMA, Router, NoC and completion polling; "
                "these are not isolated network latencies. Existing NoC service parameters "
                "are preserved and not physically calibrated.\n"
@@ -1316,10 +1173,38 @@ int sc_main(int argc, char* argv[])
             "comparison_4core.json"
         );
 
+        metrics << std::setprecision(17) << "{\n";
+        writePlanMetrics(metrics, execution_plan, phase_timings);
+        metrics << "  \"memory_profile\": \"bounded-array-v2\",\n"
+                << "  \"weight_bank_bytes_per_core\": " << LLM_SIM_ARRAY::RESIDENT_WEIGHT_BYTES << ",\n"
+                << "  \"input_scratch_bytes_per_core\": " << LLM_SIM_ARRAY::MLP_INPUT_SCRATCH_BYTES << ",\n"
+                << "  \"output_scratch_bytes_per_core\": " << LLM_SIM_ARRAY::MLP_OUTPUT_SCRATCH_BYTES << ",\n"
+                << "  \"dram_profile\": \"shared-bandwidth-v1\",\n"
+                << "  \"clock_period_ps\": 1000,\n"
+                << "  \"memory_latency\": \"50ns\",\n"
+                << "  \"memory_bandwidth\": \"25.6GB/s\",\n"
+                << "  \"memory_bandwidth_bytes_per_second\": 25600000000,\n"
+                << "  \"dram_shared_requests\": " << dram_timing.shared_bandwidth->requests() << ",\n"
+                << "  \"dram_shared_bytes\": " << dram_timing.shared_bandwidth->bytes() << ",\n"
+                << "  \"dram_read_bytes\": " << dram_timing.shared_bandwidth->readBytes() << ",\n"
+                << "  \"dram_write_bytes\": " << dram_timing.shared_bandwidth->writeBytes() << ",\n"
+                << "  \"dram_queue_wait_cycles\": " << dram_timing.shared_bandwidth->queuedCycles() << ",\n"
+                << "  \"dram_bus_service_cycles\": " << dram_timing.shared_bandwidth->serviceCycles() << ",\n"
+                << "  \"core_memory\": [";
+        for (size_t index = 0; index < cores.size(); ++index) {
+            if (index) metrics << ',';
+            const auto* array = cores[index]->array_unit;
+            metrics << "{\"core\":" << index
+                    << ",\"peak_weight_bank_bytes\":" << array->peakWeightBankBytes()
+                    << ",\"peak_input_scratch_bytes\":" << array->peakInputScratchBytes()
+                    << ",\"peak_output_scratch_bytes\":" << array->peakOutputScratchBytes()
+                    << ",\"weight_read_requests\":" << array->weightReadRequests()
+                    << ",\"weight_read_bytes\":" << array->weightReadBytes()
+                    << ",\"weight_bank_fill_cycles\":" << array->weightBankFillCycles() << '}';
+        }
+        metrics << "],\n";
         metrics
             << std::setprecision(17)
-
-            << "{\n"
 
             << "  \"dimensions\": \""
             << dimensions.str()
@@ -1330,6 +1215,9 @@ int sc_main(int argc, char* argv[])
             << ",\n"
 
             << "  \"physical_cores\": 4,\n"
+            << "  \"batch_size\": " << cpu.batch_size << ",\n"
+            << "  \"batch_execution\": \"serial_samples\",\n"
+            << "  \"modeled_ns_per_sample\": " << modeled_ns / cpu.batch_size << ",\n"
 
             << "  \"parameters\": "
             << parameters
@@ -1359,8 +1247,9 @@ int sc_main(int argc, char* argv[])
             << cpu_max_error
             << ",\n"
 
-            << "  \"merge_mode\": "
-               "\"noc_gather_unicast_broadcast\",\n"
+            << "  \"merge_mode\": \""
+            << (planned ? "compiled_partition_plan" : "noc_gather_unicast_broadcast")
+            << "\",\n"
 
             << "  \"pass\": "
             << (

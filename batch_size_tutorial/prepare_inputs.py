@@ -9,7 +9,11 @@ import hashlib
 import json
 import random
 import struct
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'new_code/examples'))
+from mlp_batch import input_samples
 
 BATCH_SIZES = (2, 4, 8, 16, 32, 64)
 
@@ -27,7 +31,8 @@ def main():
     args = parser.parse_args()
     source = args.model.read_bytes()
     model = json.loads(source)
-    width = len(model['input'])
+    sample_zero = input_samples(model)[0]
+    width = len(sample_zero)
     dims = [width]
     for layer in model['layers']:
         cols = len(layer['bias'])
@@ -39,7 +44,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     # Sample zero is the original single-sample input, useful for regression.
     rng = random.Random(args.seed)
-    samples = [[f32(x) for x in model['input']]]
+    samples = [[f32(x) for x in sample_zero]]
     samples += [[f32(rng.uniform(-1, 1)) for _ in range(width)] for _ in range(63)]
     flat = [x for row in samples for x in row]
     raw = struct.pack('<' + str(len(flat)) + 'f', *flat)

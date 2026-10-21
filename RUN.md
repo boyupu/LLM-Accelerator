@@ -1,0 +1,122 @@
+# 一個指令執行模型比較
+
+在 Windows PowerShell，從專案根目錄執行：
+
+```powershell
+.\run.ps1
+```
+
+在 WSL Ubuntu，從專案根目錄執行：
+
+```bash
+python3 run.py
+```
+
+程式每次啟動都會掃描 `model/` 的子資料夾，依照檔案格式辨認模型，不靠資料夾名稱前綴。新增符合現有格式的模型後，下次執行選單就會自動增加。程式會依序詢問模型、CPU／加速器／兩者比較、加速器核心數，以及適用的最佳化模式。它會按需編譯 SystemC 執行器；4-core MLP 也會自動從 `model.json` 產生分割權重和各階段指令。產物放在 `.runs/`，不會覆寫原始模型。
+
+目前模型目錄聚焦於 MLP，共 11 個可執行模型。CNN、Attention、QKV 與 Transformer 的模型資料已移除；相關產生器及執行器仍保留，下列非 MLP 指令須先重新產生對應模型。
+
+目前 11 個 MLP 都是 batch size 32，無須另加 batch 參數。每個 forward 執行完整 32 筆不同輸入；Array 仍逐筆處理，沿用每核原有 scratch 容量。畫面的整批時間與平均每筆時間會分開標示。原本 batch 1 的結果仍屬歷史資料；請重新執行以下入口產生 batch 32 計畫／cost 表，不能直接重用舊表。此次轉換前的模型資料與既有比較結果另備份於本機 `.runs/batch32_conversion/batch1_results/`。
+
+選擇 **MLP、加速器、4 core** 後，會出現以下兩層選單：
+
+```text
+是否啟用 Alpa 風格自動切分？
+  1. 是
+  2. 否，使用原有四核輸出切分
+
+選「是」後：
+  1. 直接執行最佳計畫（依成本估計選擇）
+  2. 每層所有可行切分各試跑一次、量測 cost，再執行最佳計畫
+```
+
+選項 2 會量測 `single`、`output2/4`、`input2/4` 的逐層成本，以及相鄰層切分之間的資料轉換成本，再選出整段計畫。容量不符的候選會略過。畫面會列出各層 cost 表，然後正式執行選出的模型；它不會枚舉所有完整模型的策略組合。
+
+| 類型 | 新模型資料夾至少要有的辨認檔案 |
+|---|---|
+| MLP | `cpu_model.txt`、`input.bin`、`expected.bin`、`instructions.txt`；4-core 另需 `model.json` |
+| Full Transformer | `graph.txt`、`tensors.txt`、`outputs.txt`、`instructions.txt`、`baseline.txt`、`fused.txt` |
+| Attention | `config.txt`、`q.bin`、`k.bin`、`v.bin`、`expected.bin`、`instructions.txt` |
+| CNN | `config.txt`、`input.bin`、`patches.bin`、`weight.bin`、`bias.bin`、`expected.bin`、`instructions.txt` |
+| Transformer block | `operations.txt`、`stages.txt`、`expected_output.bin`、`instructions.txt` |
+| 權重重用 | `baseline.txt`、`resident.txt`、`replacement.txt`、`expected.bin`、`expected_replacement.bin` |
+
+選單只會列出現有執行器能辨認的格式。加入全新網路架構時，仍需建立對應的產生器和執行器；只放一個新的 `model.json` 尚不足以執行。Full Transformer 的 BF16 模式依 `graph.txt` 的 `LINEAR_BF16` 指令辨認，不依資料夾名稱。
+
+可跳過選單直接指定參數：
+
+```powershell
+.\run.ps1 --model mlp_16_32_8 --backend both --cores 4 --alpa best
+.\run.ps1 --model mlp_16_32_8 --backend accelerator --cores 4 --alpa profile
+.\run.ps1 --model mlp_16_32_8 --backend accelerator --cores 4 --alpa off
+.\run.ps1 --model mlp_16_32_8 --backend accelerator --cores 1
+.\run.ps1 --model full_transformer_2l_4h_32d --backend both --mode resident
+.\run.ps1 --model full_transformer_2l_4h_32d_bf16 --backend cpu --cpu minor --cpu-platform legacy
+.\run.ps1 --list
+```
+
+`--backend` 可填 `cpu`、`accelerator`、`both`；`--cpu` 可填 `o3` 或 `minor`。
+MLP 的 gem5 CPU 現在支援 `--cpu-cores 1` 或 `--cpu-cores 4`，每核一個執行緒；
+四核沿 batch 分配樣本。預設桌機參考配置（`--cpu-platform desktop-haswell`）使用
+3.2 GHz、私有 L1／256 KiB L2、共享 6 MiB L3 與 16 GiB 雙通道 DDR3-1600；
+`--cpu-clock-mode matched` 才對齊加速器的 1 GHz，作為控制實驗。
+`--cpu-platform legacy` 保留舊的共享 L2／SimpleMemory；`--cpu-l2` 與 minor 僅適用 legacy。
+互動模式會詢問 CPU
+核心數，命令列預設仍為單核。`--cores` 表示加速器核心數，CPU-only 時也可作為
+CPU 核心數的別名；both 模式請分別指定。Transformer CPU 仍只支援單核。
+
+```powershell
+.\run.ps1 --model mlp_16_32_8 --batch-size 32 --backend cpu --cpu-cores 4
+.\run.ps1 --model mlp_16_32_8 --batch-size 32 --backend both --cpu-cores 4 --cores 4 --alpa best
+```
+
+桌機 CPU 結果目錄包含 `-desktop-haswell-base` 或 `-desktop-haswell-matched`，四核
+再加 `-cores-4`；legacy 沿用舊路徑。`run_metadata.json` 記錄 CPU 平台與時脈。
+報告的是整批經過時間，已包含每次派工／完成同步，不是四核週期加總。
+
+4-core MLP 可加入 `--partition auto`，讓編譯器在單 core、2／4 core 輸出切分和輸入切分之間，依運算與層間資料重分配的估計成本選擇整段模型的計畫：
+
+```powershell
+.\run.ps1 --model mlp_512_512_128_20 --backend accelerator --cores 4 --partition auto
+.\run.ps1 --model mlp_512_512_128_20 --backend accelerator --cores 4 --layer-strategies output4,input4,input2
+```
+
+`--alpa best` 或 `--partition auto` 的產物在 `.runs/<model>/4core_plan/`；實測模式的 cost 表在 `.runs/<model>/4core_profile/profiled_costs.json`，選出計畫的正式執行結果在 `.runs/<model>/4core_profiled_plan/`。`partition_plan.json` 記錄分配與選擇成本，`comparison_4core.json` 記錄實際模擬時間及數值檢查。`--alpa off` 或 `--partition legacy` 使用原有 Gather／Broadcast。省略這些選項會進入上述選單，明確指定則跳過選單。詳見 [四核切分編譯器說明](new_code/examples/mlp_4core_noc/README.md)。
+
+本輪五個 MLP 的完整實測可在專案根目錄依序執行：
+
+```powershell
+$models = @(
+    "mlp_512_512_512_20",
+    "mlp_1024_512_256_128_20",
+    "mlp_256_1024_256_20",
+    "mlp_64_128_64_20",
+    "mlp_513_257_129_20"
+)
+foreach ($modelName in $models) {
+    .\run.ps1 --model $modelName --backend accelerator --cores 4 --alpa profile
+    if ($LASTEXITCODE -ne 0) { throw "執行失敗：$modelName" }
+}
+```
+
+`profile` 量測每層可行候選與相鄰層轉換，選出路徑後再正式執行。新模型只以公式選擇時使用 `--alpa best`。兩種模式的結果分別保留在上述目錄，不能用整批 profiling probes 的總時間當作一次推論時間。
+
+四核 MLP 強制每核 Array 的 **16 KiB 權重 bank、各 4 KiB 輸入／輸出 scratch**。
+DRAM 現在由所有核心與讀寫路徑共享 **25.6 GB/s** 總頻寬；50 ns 基礎延遲可重疊，
+資料就緒後依 FCFS 使用同一個傳輸資源。報表記錄傳輸 bytes、bus service cycles 與
+累積 request queue-wait cycles。這是共享頻寬模型，尚非 gem5 DDR3 的 bank／row 模型。
+舊的 profiling 成本表需重新量測，成本模型版本已變更。Array 大權重仍分塊讀取，
+`core_memory` 回報各核峰值與讀取次數。
+
+| 模型 | gem5 CPU | SystemC 加速器 | 加速器 4-core |
+|---|---|---|---|
+| Full Transformer FP32／BF16 | 有 | 有，FP32 可選 baseline／resident／fused | 尚未支援 |
+| MLP FP32 | 有 | 有 | 有，含 NoC Gather／Broadcast |
+| CNN、Attention、Transformer block、QKV weight reuse | 尚未有 gem5 工作負載 | 有，執行器內含主機 C++ 參考計算 | 尚未支援 |
+
+桌機 CPU 預設 **3.2 GHz**，加速器維持 **1 GHz**。實務配置比較使用各自的模擬時間；
+同時脈架構對照可選 `--cpu-clock-mode matched`，legacy 也沿用共同時脈。
+MLP steady 量測三次完整 batch forward 並取平均，Transformer 量一次 forward。
+CPU 的 DDR3 控制器與加速器的共享頻寬模型仍不同；兩邊都未經實體硬體校準。
+
+第一次執行 gem5 CPU 前，請依 [CPU.md](CPU.md) 安裝／建置 gem5；SystemC 執行需要 WSL 中的 CMake、C++ 編譯器與 SystemC。可先執行 `python3 run.py --list` 檢查目前辨認到的模型。

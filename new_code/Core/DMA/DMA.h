@@ -21,7 +21,7 @@ template <typename T>
 class DMA: public sc_module {
     public:
         SC_HAS_PROCESS(DMA);
-        DMA(sc_module_name name);
+        DMA(sc_module_name name, bool bounded_mlp = false);
         // clk signal
         sc_in_clk clk;
 
@@ -46,6 +46,8 @@ class DMA: public sc_module {
         sc_out<LLM_SIM_BUSY::DMABusyPtr_t>            dma_busy;
 
     private:
+        const bool bounded_mlp_;
+        void validate_scratch_transfer(const LLM_SIM_INST::DMAInstPtr_t& inst) const;
         // ── Channel-state machine ─────────────────────────────────────────
         //   NORMAL          – ARRAY/VECTOR/DMA buf; timer → move_buf
         //   DRAM_WRITE      – local→DRAM; timer → gather_src → dram_write_out

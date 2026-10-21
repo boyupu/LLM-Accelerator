@@ -10,11 +10,22 @@
 
 #include "DRAM_sim/dram_params.h"
 #include "DRAM_sim/DataManager.h"
+#include "DRAM_sim/SharedBandwidth.h"
 #include "utils/buffer.h"
 #include "utils/fifo.h"
 #include "utils/Data.h"
 #include "utils/Req.h"
 #include "utils/busyState.h"
+
+namespace LLM_SIM_DRAM {
+struct TimingConfig {
+    bool comparable_memory = false;
+    uint64_t base_cycles = 5;
+    // 25.6 GiB/s at 1 GHz, matching the gem5 SimpleMemory setting.
+    double bytes_per_cycle = 25.6 * 1024 * 1024 * 1024 / 1e9;
+    std::shared_ptr<SharedBandwidth> shared_bandwidth;
+};
+}
 
 template <typename T>
 class DRAMSim : public sc_module {
@@ -22,7 +33,8 @@ public:
     SC_HAS_PROCESS(DRAMSim);
 
     DRAMSim(sc_module_name name, DataManager<T>* data_manager,
-            const int num_src = LLM_SIM_DRAM::NUM_SRC);
+            const int num_src = LLM_SIM_DRAM::NUM_SRC,
+            LLM_SIM_DRAM::TimingConfig timing = {});
 
     // ---- IO ports ----
     sc_in_clk                                              clk;
@@ -34,6 +46,7 @@ private:
     const int        NUM_SRC_;
     DataManager<T>*  data_manager_;
     uint64_t         cycle_count_;
+    LLM_SIM_DRAM::TimingConfig timing_;
 
     // ---- priority-queue entry ----
     struct PendingReq {
@@ -56,6 +69,7 @@ private:
     // ---- helpers ----
     static void     insert_sorted(std::deque<PendingReq>& q, const PendingReq& pr);
     uint64_t        get_dram_latency() const;
+    void            wait_memory(size_t bytes, bool read);
     void            do_read (const PendingReq& pr);
     void            do_write(const PendingReq& pr);
     void            add_pending_req(LLM_SIM_DRAM::ReqPtr_t req);    // adds req, notifies busy_update_event_

@@ -75,6 +75,13 @@ target_compile_definitions(run_mlp PRIVATE
 set_target_properties(run_mlp PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
+add_executable(run_mlp_4core_noc examples/mlp_4core_noc/run_mlp_4core_noc.cpp)
+target_link_libraries(run_mlp_4core_noc PRIVATE core_lib noc_sim_lib Threads::Threads)
+target_compile_definitions(run_mlp_4core_noc PRIVATE
+    MLP_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples/mlp_4core_noc")
+set_target_properties(run_mlp_4core_noc PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
 add_executable(run_cnn examples/cnn/run_cnn.cpp)
 target_link_libraries(run_cnn PRIVATE core_lib Threads::Threads)
 target_compile_definitions(run_cnn PRIVATE
@@ -87,6 +94,28 @@ target_link_libraries(run_attention PRIVATE core_lib Threads::Threads)
 target_compile_definitions(run_attention PRIVATE
     ATTENTION_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../model/transformer_attention_16_32")
 set_target_properties(run_attention PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+add_executable(run_transformer_block examples/transformer/run_block.cpp)
+target_link_libraries(run_transformer_block PRIVATE core_lib Threads::Threads)
+target_compile_definitions(run_transformer_block PRIVATE
+    BLOCK_MODEL_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../model/transformer_block_32_64_16")
+set_target_properties(run_transformer_block PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+add_executable(run_weight_reuse examples/transformer/run_weight_reuse.cpp)
+target_link_libraries(run_weight_reuse PRIVATE core_lib Threads::Threads)
+target_compile_definitions(run_weight_reuse PRIVATE
+    REUSE_MODEL_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../model/qkv_weight_reuse_32_96_8")
+set_target_properties(run_weight_reuse PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+add_executable(run_full_transformer examples/transformer/run_full.cpp)
+target_link_libraries(run_full_transformer PRIVATE core_lib Threads::Threads)
+target_compile_definitions(run_full_transformer PRIVATE
+    FULL_MODEL_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../model/full_transformer_2l_4h_32d"
+    FULL_HISTORY_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../history.txt")
+set_target_properties(run_full_transformer PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 # === Print configuration summary ===
@@ -120,19 +149,5 @@ target_compile_definitions(run_mlp_4core PRIVATE
 )
 
 set_target_properties(run_mlp_4core PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
-)
-
-# Four cores connected to the existing NoC simulator.
-add_executable(run_mlp_4core_noc examples/mlp_4core_noc/run_mlp_4core_noc.cpp)
-target_link_libraries(run_mlp_4core_noc PRIVATE
-    core_lib
-    noc_sim_lib
-    Threads::Threads
-)
-target_compile_definitions(run_mlp_4core_noc PRIVATE
-    MLP_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples/mlp_4core_noc"
-)
-set_target_properties(run_mlp_4core_noc PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
