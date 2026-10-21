@@ -1,0 +1,9 @@
+{
+  "model": "mlp_1024_512_256_128_20",
+  "batch_size": 1,
+  "total_samples": 1,
+  "modeled_ns": 11737,
+  "simulator_max_abs_error": 4.936009645462036e-8,
+  "pass": true,
+  "note": "Observed with the existing Windows run_mlp.exe; executable was not rebuilt for this documentation run. This is not a 64-sample batch sweep."
+}
