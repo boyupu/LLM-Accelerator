@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 
@@ -171,7 +172,28 @@ def select_partition_mode(args, family, backend, cores):
 
 def run(command, cwd=ROOT):
     print("\n$ " + " ".join(str(part) for part in command), flush=True)
-    subprocess.run([str(part) for part in command], cwd=cwd, check=True)
+    command = [str(part) for part in command]
+    is_cpu_simulation = any(Path(part).name in ("run_mlp.sh", "run_transformer.sh") for part in command)
+    if not is_cpu_simulation:
+        subprocess.run(command, cwd=cwd, check=True)
+        return
+    print("[CPU] gem5 詳細模擬可能需要數分鐘；以下等待提示不是完成百分比。", flush=True)
+    started = time.monotonic()
+    with subprocess.Popen(command, cwd=cwd) as process:
+        try:
+            while True:
+                try:
+                    code = process.wait(timeout=30)
+                    break
+                except subprocess.TimeoutExpired:
+                    elapsed = int(time.monotonic() - started)
+                    print(f"[CPU] 等待 gem5 模擬結果，已經 {elapsed} 秒。", flush=True)
+        except BaseException:
+            process.kill()
+            process.wait()
+            raise
+        if code:
+            raise subprocess.CalledProcessError(code, command)
 
 
 def build(target):

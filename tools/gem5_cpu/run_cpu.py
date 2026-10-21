@@ -144,6 +144,9 @@ for core in cpus:
     core.createThreads()
 root = Root(full_system=False, system=system)
 m5.instantiate()
+print(f"[gem5] 開始模擬：{args.cores} core，{cpu_clock}。" +
+      (f"先載入模型並暖機 {args.warmup_iterations} 次，再量測 {args.roi_iterations} 次。"
+       if args.roi else "量測整個程序。"), flush=True)
 roi_start_tick = None
 roi_end_tick = None
 remaining_ticks = args.max_ticks
@@ -157,12 +160,14 @@ while remaining_ticks > 0:
             raise RuntimeError("Unexpected second ROI start")
         roi_start_tick = int(m5.curTick())
         m5.stats.reset()
+        print("[gem5] 載入與暖機完成，開始正式量測（ROI）。", flush=True)
     elif args.roi and cause == "workend":
         if roi_start_tick is None or roi_end_tick is not None:
             raise RuntimeError("ROI end without one matching start")
         roi_end_tick = int(m5.curTick())
         m5.stats.dump()
         atexit.unregister(m5.stats.dump)
+        print("[gem5] 正式量測完成，等待輸出驗證與程序結束。", flush=True)
     elif cause == "exiting with last active thread context":
         break
     else:
