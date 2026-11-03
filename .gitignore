@@ -24,6 +24,7 @@ __pycache__/
 !.env.example
 
 # Generated inference output; source tensors and reference data are retained
+/model/lab03_transformer/
 new_code/examples/**/output.bin
 model/**/output.bin
 model/**/run.log

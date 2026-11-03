@@ -2,11 +2,13 @@
 """Interactive entry point for the repository's CPU and accelerator models."""
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -16,6 +18,40 @@ MODEL_ROOT = ROOT / "model"
 BUILD = ROOT / "new_code" / "build"
 GEM5_TOOLS = ROOT / "tools" / "gem5_cpu"
 RUNS = ROOT / ".runs"
+TRANSFORMER_PRESET_ROOT = RUNS / "transformer_presets"
+TRANSFORMER_COMPILER = ROOT / "new_code" / "examples" / "transformer" / "generate_full.py"
+# name: (layers, heads, width, FFN width, vocab, prompt, output token count)
+TRANSFORMER_PRESETS = {
+    "transformer_smoke_1l_2h": (1, 2, 8, 16, 16, (3, 7), 0),
+    "transformer_prefill_2l_4h": (2, 4, 32, 64, 32, (3, 7, 2, 11), 0),
+    "transformer_prefill_4l_4h": (4, 4, 16, 24, 20, (3, 7, 3), 0),
+    "transformer_prefill_8tokens": (2, 4, 24, 48, 32, (3, 7, 2, 11, 3, 5, 9, 4), 0),
+    "transformer_decode_4tokens": (2, 4, 16, 24, 20, (3, 7, 3), 4),
+}
+
+
+def prepare_transformer_preset(name):
+    layers, heads, width, hidden, vocab, tokens, count = TRANSFORMER_PRESETS[name]
+    args = ["--layers", str(layers), "--heads", str(heads), "--width", str(width),
+            "--hidden", str(hidden), "--vocab", str(vocab), "--tokens", *map(str, tokens)]
+    if count:
+        args.extend(["--generate", str(count)])
+    key = hashlib.sha256(TRANSFORMER_COMPILER.read_bytes() + json.dumps(args).encode()).hexdigest()[:16]
+    parent = TRANSFORMER_PRESET_ROOT / key
+    model = parent / name
+    if model.is_dir():
+        return model
+    parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="compile-", dir=parent) as temporary:
+        output = Path(temporary) / name
+        run([sys.executable, TRANSFORMER_COMPILER, "--output", output, *args])
+        # Publish only after all generated instructions and tensors are present.
+        try:
+            output.rename(model)
+        except OSError:
+            if not model.is_dir():
+                raise
+    return model
 
 
 def clock_period_ps():
@@ -27,14 +63,13 @@ def clock_period_ps():
 
 
 def models():
-    """Discover runnable models by their generated files, not folder names."""
+    """List built-in presets and discover locally generated models."""
     families = {name: [] for name in (
         "full_transformer", "mlp", "cnn", "attention",
         "transformer_block", "weight_reuse",
     )}
-    if not MODEL_ROOT.is_dir():
-        return {}
-    for folder in sorted(MODEL_ROOT.iterdir()):
+    families["full_transformer"].extend(TRANSFORMER_PRESET_ROOT / name for name in TRANSFORMER_PRESETS)
+    for folder in sorted(MODEL_ROOT.iterdir()) if MODEL_ROOT.is_dir() else ():
         if not folder.is_dir():
             continue
         files = {path.name for path in folder.iterdir() if path.is_file()}
@@ -46,6 +81,8 @@ def models():
 
 def identify_model(files):
     """Return the existing runner that understands this directory layout."""
+    if {"graph.txt", "tensors.txt", "outputs.txt", "baseline.txt", "lab03_reference.txt"} <= files:
+        return "full_transformer"
     if {"graph.txt", "tensors.txt", "outputs.txt", "instructions.txt", "fused.txt", "baseline.txt"} <= files:
         return "full_transformer"
     if {"cpu_model.txt", "input.bin", "expected.bin", "instructions.txt"} <= files:
@@ -83,7 +120,11 @@ def resolve_model(value, families):
     if not value:
         family = choose("選擇模型種類：", [(key, key) for key in families])
         path = choose("選擇模型：", [(item.name, item) for item in families[family]])
+        if path.parent == TRANSFORMER_PRESET_ROOT:
+            path = prepare_transformer_preset(path.name)
         return family, path
+    if value in TRANSFORMER_PRESETS:
+        return "full_transformer", prepare_transformer_preset(value)
     requested = Path(value)
     if not requested.is_dir():
         requested = MODEL_ROOT / value
@@ -93,6 +134,8 @@ def resolve_model(value, families):
     for family, paths in families.items():
         if requested in (path.resolve() for path in paths):
             return family, requested
+    if identify_model({path.name for path in requested.iterdir() if path.is_file()}) == "full_transformer":
+        return "full_transformer", requested
     raise RuntimeError("此模型資料夾目前沒有對應的執行器；請用 --list 查看支援模型")
 
 
@@ -147,6 +190,8 @@ def prepare_batch_model(model, batch_size, export_tensors):
 
 
 def select_partition_mode(args, family, backend, cores):
+    if family == "full_transformer" and backend != "cpu" and args.alpa == "off":
+        return "legacy", False
     eligible = family == "mlp" and backend != "cpu" and cores == 4
     explicit = any(value is not None for value in
                    (args.partition, args.layer_strategies, args.partition_plan, args.alpa))
@@ -203,7 +248,7 @@ def build(target):
 
 
 def accelerator(family, model, cores, mode, partition="legacy", layer_strategies=None, partition_plan=None,
-                alpa_profile=False):
+                alpa_profile=False, block_split=None):
     already_built = False
     if family == "mlp" and cores == 4:
         if not (model / "model.json").is_file():
@@ -248,8 +293,16 @@ def accelerator(family, model, cores, mode, partition="legacy", layer_strategies
         }
         target = targets[family]
         args = [mode, model] if family in ("full_transformer", "weight_reuse") else [model]
+        if family == "full_transformer":
+            args.extend(["--no-history", "--cores", cores])
         report = model / (f"{mode}_comparison.json" if family in
                           ("full_transformer", "weight_reuse") else "comparison.json")
+        if family == "full_transformer" and cores > 1:
+            report = model / f"{mode}_{cores}core_comparison.json"
+        if block_split:
+            args.extend(["--block-split", ",".join(map(str, block_split))])
+            suffix = "_".join(map(str, block_split))
+            report = model / f"{mode}_{cores}core_blocks_{suffix}_comparison.json"
         if family == "mlp":
             report = RUNS / model.name / "bounded_1core" / "comparison.json"
             args = [model, "--bounded", report.parent]
@@ -312,6 +365,9 @@ def show_summary(cpu_report, accelerator_report, period_ps):
                   f"{ns * 1000 / period_ps:,.0f} cycles / {ns / 1000:.3f} us")
             if batch_size > 1:
                 print(f"平均每筆：{ns / batch_size / 1000:.3f} us；batch 內依序執行。")
+        if accelerator_data.get("stages"):
+            print("Transformer blocks：" + " → ".join(
+                f"Core {stage['core']}：{stage['blocks']} blocks" for stage in accelerator_data["stages"]))
         if accelerator_data.get("strategies"):
             print("切分計畫：" + " → ".join(accelerator_data["strategies"]))
             plan_path = accelerator_report.parent / "partition_plan.json"
@@ -337,7 +393,8 @@ def show_summary(cpu_report, accelerator_report, period_ps):
         if accelerator_data.get("dram_profile") == "shared-bandwidth-v1":
             print("四核加速器已共用總 DRAM 頻寬；與 CPU 的快取及記憶體控制器模型仍不同，不顯示同資源加速比。")
             return
-        if accelerator_data.get("physical_cores", 1) == 4 and cpu_data.get("benchmark_profile") == "steady":
+        if ("active_cores" not in accelerator_data and accelerator_data.get("physical_cores", 1) == 4
+                and cpu_data.get("benchmark_profile") == "steady"):
             print("4-core MLP bounds Array capacity, but still has independent legacy DRAM timing; no matched-memory ratio shown.")
             return
         if accelerator_data.get("profile") == "bounded-mlp-steady":
@@ -363,7 +420,7 @@ def main():
     parser.add_argument("--batch-size", type=positive_batch_size,
                         help="本次 MLP 批次大小；省略時詢問，不修改原始模型")
     parser.add_argument("--backend", choices=("cpu", "accelerator", "both"))
-    parser.add_argument("--cores", type=int, choices=(1, 4),
+    parser.add_argument("--cores", type=int, choices=(1, 2, 4),
                         help="加速器核心數；--backend cpu 時亦可作為 CPU 核心數")
     parser.add_argument("--cpu-cores", type=int, choices=(1, 4),
                         help="gem5 CPU 核心數；MLP 支援 1／4 核，命令列預設 1")
@@ -375,6 +432,7 @@ def main():
     partition_options.add_argument("--layer-strategies", help="4-core MLP: one strategy per layer, e.g. output4,input4")
     partition_options.add_argument("--partition-plan", help="4-core MLP: JSON plan with per-layer strategy and core count")
     parser.add_argument("--mode", choices=("baseline", "resident", "fused", "bf16", "replacement"))
+    parser.add_argument("--block-split", help="Transformer prefill: consecutive block counts per core, e.g. 3,3")
     parser.add_argument("--cpu", choices=("o3", "minor"), default="o3")
     parser.add_argument("--cpu-platform", choices=("desktop-haswell", "legacy"), default="desktop-haswell",
                         help="CPU 平台：預設 Haswell 桌機參考配置；legacy 保留原同時脈基準")
@@ -397,7 +455,9 @@ def main():
     batch_size = select_batch_size(args.batch_size, family, model)
     if args.cpu_l2 and family != "mlp":
         raise RuntimeError("--cpu-l2 applies to MLP models only")
-    supports_gem5 = family in ("full_transformer", "mlp")
+    generation = family == "full_transformer" and (model / "generation.txt").is_file()
+    lab03 = family == "full_transformer" and (model / "lab03_reference.txt").is_file()
+    supports_gem5 = family in ("full_transformer", "mlp") and not (generation or lab03)
     backend = args.backend or choose("選擇執行方式：", [
         ("CPU (gem5；MLP 可選 1／4 核心)", "cpu"),
         ("加速器 (SystemC)", "accelerator"),
@@ -414,6 +474,8 @@ def main():
     if backend == "accelerator" and args.cpu_cores is not None:
         raise RuntimeError("--cpu-cores 需要 --backend cpu 或 both")
     if backend == "cpu" and args.cores is not None:
+        if args.cores == 2:
+            raise RuntimeError("gem5 CPU 核心數只支援 1 或 4")
         if args.cpu_cores is not None and args.cpu_cores != args.cores:
             raise RuntimeError("CPU 模式的 --cores 與 --cpu-cores 不可不同")
         cpu_cores = args.cores
@@ -425,18 +487,39 @@ def main():
     cores = 1
     if backend != "cpu":
         if family == "mlp":
+            if args.cores == 2:
+                raise RuntimeError("MLP 加速器目前只支援 1 或 4 核")
             four_core = (model / "model.json").is_file()
             if args.cores == 4 and not four_core:
                 raise RuntimeError("此 MLP 缺少 model.json，無法產生 4-core 指令")
             choices = [("1 core", 1)] + ([("4 core + NoC", 4)] if four_core else [])
             cores = args.cores or choose("選擇加速器核心數：", choices)
-        elif args.cores == 4:
-            raise RuntimeError("4 core 加速器目前只支援 MLP")
+        elif family == "full_transformer":
+            cores = args.cores or (1 if args.backend else choose("選擇 Transformer 加速器核心數：", [
+                ("1 core", 1), ("2 cores（Core 0 執行）", 2), ("4 cores（Core 0 執行）", 4),
+            ]))
+        elif args.cores not in (None, 1):
+            raise RuntimeError("此加速器模型只支援單核")
     mode = args.mode
+    block_split = None
+    if args.block_split is not None:
+        if family != "full_transformer" or backend == "cpu" or generation or is_bf16_transformer(model):
+            raise RuntimeError("--block-split 只適用於 FP32 Transformer 加速器 prefill")
+        if cores not in (2, 4):
+            raise RuntimeError("--block-split 請搭配 --cores 2 或 --cores 4")
+        parts = args.block_split.split(",")
+        if len(parts) != cores or any(not part.isascii() or not part.isdecimal() or int(part) < 1 for part in parts):
+            raise RuntimeError("--block-split 每核需要一個正整數")
+        block_split = [int(part) for part in parts]
+        if mode not in (None, "baseline"):
+            raise RuntimeError("--block-split 需要 baseline 模式")
+        mode = "baseline"
     partition, alpa_profile = select_partition_mode(args, family, backend, cores)
     if family == "full_transformer":
         bf16 = is_bf16_transformer(model)
-        valid = ("bf16",) if bf16 else ("baseline", "resident", "fused")
+        valid = ("baseline",) if generation or lab03 else ("bf16",) if bf16 else ("baseline", "resident", "fused")
+        if generation or lab03:
+            mode = mode or "baseline"
         if mode is None and backend != "cpu":
             mode = choose("選擇加速器模式：", [(item, item) for item in valid])
         mode = mode or ("bf16" if bf16 else "resident")
@@ -462,7 +545,10 @@ def main():
         print(f"CPU：gem5 {args.cpu}，{cpu_cores} core / {cpu_cores} thread，"
               f"{args.cpu_platform}，{cpu_ghz:g} GHz")
     if backend in ("accelerator", "both"):
-        print(f"加速器：{cores} core，{1e3 / period_ps:g} GHz" + (" + NoC" if cores == 4 else ""))
+        detail = ("；依序執行 block stages，透過 DRAM 交接" if block_split else
+                  " + NoC" if family == "mlp" and cores == 4 else
+                  "；只使用 Core 0，未切分" if family == "full_transformer" and cores > 1 else "")
+        print(f"加速器：{cores} core，{1e3 / period_ps:g} GHz" + detail)
         if family == "mlp" and cores == 4:
             selection_label = ("手動逐層切分" if args.layer_strategies is not None else
                                "指定 JSON 切分計畫" if args.partition_plan is not None else
@@ -476,7 +562,7 @@ def main():
                      args.cpu_platform, args.cpu_clock_mode) if backend in ("cpu", "both") else None
     accelerator_report = accelerator(family, model, cores, mode, partition,
                                      args.layer_strategies, args.partition_plan,
-                                     alpa_profile) if backend in ("accelerator", "both") else None
+                                     alpa_profile, block_split) if backend in ("accelerator", "both") else None
     show_summary(cpu_report, accelerator_report, period_ps)
 
 
