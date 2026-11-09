@@ -1,0 +1,13 @@
+# Layer 2 - Core 0
+# Input: 32
+# Output: 2
+
+DRAM 1 merged_layer1.bin 0 128
+DMA DRAM READ 0 ARRAY IN 0 32 0
+ARRAY IS 32 2 weight2_core0.bin 0 256
+DMA ARRAY OUT 0 VECTOR IN 0 2 0
+DRAM 1 bias2_core0.bin 0 8
+DMA DRAM READ 0 VECTOR WEIGHT 0 2 0
+VECTOR ADD 2
+DMA VECTOR OUT 0 DRAM WRITE 0 2 0
+DRAM 0 layer2_core0_output.bin 0 8

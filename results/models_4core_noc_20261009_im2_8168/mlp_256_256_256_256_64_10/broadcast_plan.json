@@ -1,0 +1,146 @@
+{
+  "layer1": {
+    "mode": "sequential_unicast",
+    "phases": [
+      {
+        "destination_core": 0,
+        "length": 256,
+        "instructions": {
+          "0": "layer1_broadcast_local_core0.txt"
+        }
+      },
+      {
+        "destination_core": 1,
+        "length": 256,
+        "instructions": {
+          "0": "layer1_broadcast_to_core1_send.txt",
+          "1": "layer1_broadcast_to_core1_recv.txt"
+        }
+      },
+      {
+        "destination_core": 2,
+        "length": 256,
+        "instructions": {
+          "0": "layer1_broadcast_to_core2_send.txt",
+          "2": "layer1_broadcast_to_core2_recv.txt"
+        }
+      },
+      {
+        "destination_core": 3,
+        "length": 256,
+        "instructions": {
+          "0": "layer1_broadcast_to_core3_send.txt",
+          "3": "layer1_broadcast_to_core3_recv.txt"
+        }
+      }
+    ]
+  },
+  "layer2": {
+    "mode": "sequential_unicast",
+    "phases": [
+      {
+        "destination_core": 0,
+        "length": 256,
+        "instructions": {
+          "0": "layer2_broadcast_local_core0.txt"
+        }
+      },
+      {
+        "destination_core": 1,
+        "length": 256,
+        "instructions": {
+          "0": "layer2_broadcast_to_core1_send.txt",
+          "1": "layer2_broadcast_to_core1_recv.txt"
+        }
+      },
+      {
+        "destination_core": 2,
+        "length": 256,
+        "instructions": {
+          "0": "layer2_broadcast_to_core2_send.txt",
+          "2": "layer2_broadcast_to_core2_recv.txt"
+        }
+      },
+      {
+        "destination_core": 3,
+        "length": 256,
+        "instructions": {
+          "0": "layer2_broadcast_to_core3_send.txt",
+          "3": "layer2_broadcast_to_core3_recv.txt"
+        }
+      }
+    ]
+  },
+  "layer3": {
+    "mode": "sequential_unicast",
+    "phases": [
+      {
+        "destination_core": 0,
+        "length": 256,
+        "instructions": {
+          "0": "layer3_broadcast_local_core0.txt"
+        }
+      },
+      {
+        "destination_core": 1,
+        "length": 256,
+        "instructions": {
+          "0": "layer3_broadcast_to_core1_send.txt",
+          "1": "layer3_broadcast_to_core1_recv.txt"
+        }
+      },
+      {
+        "destination_core": 2,
+        "length": 256,
+        "instructions": {
+          "0": "layer3_broadcast_to_core2_send.txt",
+          "2": "layer3_broadcast_to_core2_recv.txt"
+        }
+      },
+      {
+        "destination_core": 3,
+        "length": 256,
+        "instructions": {
+          "0": "layer3_broadcast_to_core3_send.txt",
+          "3": "layer3_broadcast_to_core3_recv.txt"
+        }
+      }
+    ]
+  },
+  "layer4": {
+    "mode": "sequential_unicast",
+    "phases": [
+      {
+        "destination_core": 0,
+        "length": 64,
+        "instructions": {
+          "0": "layer4_broadcast_local_core0.txt"
+        }
+      },
+      {
+        "destination_core": 1,
+        "length": 64,
+        "instructions": {
+          "0": "layer4_broadcast_to_core1_send.txt",
+          "1": "layer4_broadcast_to_core1_recv.txt"
+        }
+      },
+      {
+        "destination_core": 2,
+        "length": 64,
+        "instructions": {
+          "0": "layer4_broadcast_to_core2_send.txt",
+          "2": "layer4_broadcast_to_core2_recv.txt"
+        }
+      },
+      {
+        "destination_core": 3,
+        "length": 64,
+        "instructions": {
+          "0": "layer4_broadcast_to_core3_send.txt",
+          "3": "layer4_broadcast_to_core3_recv.txt"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,30 @@
+[
+  {
+    "layer": 1,
+    "total_ns": 5049.0,
+    "gather_ns": 621.0,
+    "broadcast_ns": 2109.0,
+    "dram_export_ns": 0.0
+  },
+  {
+    "layer": 2,
+    "total_ns": 2099.0,
+    "gather_ns": 373.0,
+    "broadcast_ns": 1117.0,
+    "dram_export_ns": 0.0
+  },
+  {
+    "layer": 3,
+    "total_ns": 1086.0,
+    "gather_ns": 249.0,
+    "broadcast_ns": 621.0,
+    "dram_export_ns": 0.0
+  },
+  {
+    "layer": 4,
+    "total_ns": 232.0,
+    "gather_ns": 150.0,
+    "broadcast_ns": 0.0,
+    "dram_export_ns": 23.0
+  }
+]

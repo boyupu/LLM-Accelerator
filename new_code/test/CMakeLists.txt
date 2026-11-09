@@ -224,3 +224,8 @@ add_custom_target(run_stress_tests
 # Print test configuration
 message(STATUS "Comprehensive NoCSim test will be built as ${CMAKE_BINARY_DIR}/bin/test_noc")
 message(STATUS "Available test suites: all, basic, payload, float, stress")
+# Deterministic cycle timing, congestion reservations, and ejection backpressure.
+add_executable(test_noc_timing test_noc_timing.cpp)
+target_link_libraries(test_noc_timing PRIVATE noc_sim_lib ${SYSTEMC_LIBRARY})
+set_target_properties(test_noc_timing PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")

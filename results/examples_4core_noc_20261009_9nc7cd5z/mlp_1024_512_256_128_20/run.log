@@ -1,0 +1,118 @@
+
+        SystemC 3.0.2-Accellera --- Oct 31 2025 16:51:39
+        Copyright (c) 1996-2025 by all Contributors,
+        ALL RIGHTS RESERVED
+
+========================================
+4-Core MLP Simulator (NoC Gather + Broadcast)
+Model: 1024 -> 512 -> 256 -> 128 -> 20
+Layers: 4
+========================================
+NoC connected: Core 0..3 -> mesh nodes 0..3; 64 nodes, shared 1 ns clock.
+Sequential NoC Gather and unicast Broadcast enabled.
+
+----------------------------------------
+Layer 1: 1024 -> 512
+  Core 0: output[0:128]
+  Core 1: output[128:256]
+  Core 2: output[256:384]
+  Core 3: output[384:512]
+Executing vector operation with mode = 5 and dim = 128
+Executing vector operation with mode = 5 and dim = 128
+Executing vector operation with mode = 5 and dim = 128
+Executing vector operation with mode = 5 and dim = 128
+Executing vector operation with mode = 4 and dim = 128
+Executing vector operation with mode = 4 and dim = 128
+Executing vector operation with mode = 4 and dim = 128
+Executing vector operation with mode = 4 and dim = 128
+Layer 1 complete: 5049 ns; Gather: 621 ns; Broadcast: 2109 ns; DRAM export: 0 ns
+
+----------------------------------------
+Layer 2: 512 -> 256
+  Core 0: output[0:64]
+  Core 1: output[64:128]
+  Core 2: output[128:192]
+  Core 3: output[192:256]
+Executing vector operation with mode = 5 and dim = 64
+Executing vector operation with mode = 5 and dim = 64
+Executing vector operation with mode = 5 and dim = 64
+Executing vector operation with mode = 5 and dim = 64
+Executing vector operation with mode = 4 and dim = 64
+Executing vector operation with mode = 4 and dim = 64
+Executing vector operation with mode = 4 and dim = 64
+Executing vector operation with mode = 4 and dim = 64
+Layer 2 complete: 2099 ns; Gather: 373 ns; Broadcast: 1117 ns; DRAM export: 0 ns
+
+----------------------------------------
+Layer 3: 256 -> 128
+  Core 0: output[0:32]
+  Core 1: output[32:64]
+  Core 2: output[64:96]
+  Core 3: output[96:128]
+Executing vector operation with mode = 5 and dim = 32
+Executing vector operation with mode = 5 and dim = 32
+Executing vector operation with mode = 5 and dim = 32
+Executing vector operation with mode = 5 and dim = 32
+Executing vector operation with mode = 4 and dim = 32
+Executing vector operation with mode = 4 and dim = 32
+Executing vector operation with mode = 4 and dim = 32
+Executing vector operation with mode = 4 and dim = 32
+Layer 3 complete: 1086 ns; Gather: 249 ns; Broadcast: 621 ns; DRAM export: 0 ns
+
+----------------------------------------
+Layer 4: 128 -> 20
+  Core 0: output[0:5]
+  Core 1: output[5:10]
+  Core 2: output[10:15]
+  Core 3: output[15:20]
+Executing vector operation with mode = 5 and dim = 5
+Executing vector operation with mode = 5 and dim = 5
+Executing vector operation with mode = 5 and dim = 5
+Executing vector operation with mode = 5 and dim = 5
+Layer 4 complete: 232 ns; Gather: 150 ns; Broadcast: 0 ns; DRAM export: 23 ns
+
+========================================
+Final Output Comparison
+========================================
+output[0]: 4-core=0.0204068 CPU=0.0204068 reference=0.0204068 error=0.0000000
+output[1]: 4-core=-0.0204173 CPU=-0.0204173 reference=-0.0204173 error=0.0000001
+output[2]: 4-core=-0.0271166 CPU=-0.0271166 reference=-0.0271165 error=0.0000000
+output[3]: 4-core=-0.0728729 CPU=-0.0728729 reference=-0.0728729 error=0.0000000
+output[4]: 4-core=-0.0579435 CPU=-0.0579435 reference=-0.0579435 error=0.0000000
+output[5]: 4-core=0.1793420 CPU=0.1793420 reference=0.1793420 error=0.0000000
+output[6]: 4-core=-0.2189093 CPU=-0.2189093 reference=-0.2189093 error=0.0000000
+output[7]: 4-core=-0.0591400 CPU=-0.0591400 reference=-0.0591400 error=0.0000001
+output[8]: 4-core=-0.0117017 CPU=-0.0117017 reference=-0.0117017 error=0.0000000
+output[9]: 4-core=-0.0728345 CPU=-0.0728345 reference=-0.0728345 error=0.0000000
+output[10]: 4-core=0.0132606 CPU=0.0132606 reference=0.0132606 error=0.0000000
+output[11]: 4-core=0.0130078 CPU=0.0130078 reference=0.0130078 error=0.0000000
+output[12]: 4-core=0.2602428 CPU=0.2602428 reference=0.2602427 error=0.0000001
+output[13]: 4-core=0.0641085 CPU=0.0641085 reference=0.0641085 error=0.0000000
+output[14]: 4-core=0.0477778 CPU=0.0477778 reference=0.0477778 error=0.0000000
+output[15]: 4-core=0.1145369 CPU=0.1145369 reference=0.1145369 error=0.0000000
+output[16]: 4-core=-0.1003015 CPU=-0.1003015 reference=-0.1003015 error=0.0000001
+output[17]: 4-core=-0.1041973 CPU=-0.1041973 reference=-0.1041974 error=0.0000001
+output[18]: 4-core=0.0831379 CPU=0.0831379 reference=0.0831379 error=0.0000000
+output[19]: 4-core=-0.0168776 CPU=-0.0168776 reference=-0.0168777 error=0.0000001
+
+========================================
+4-Core MLP PASS
+========================================
+
+Model: 1024 -> 512 -> 256 -> 128 -> 20
+Layers: 4
+Physical cores: 4
+Parameters: 691604; dense MACs per inference: 690688
+CPU baseline: single-thread C++ float32, resident weights, batch size 1
+CPU median batch-average inference time: 71508.93 ns
+Layer 1 modeled time: 5049.00 ns (Gather 621.00 ns, Broadcast 2109.00 ns, DRAM export 0.00 ns)
+Layer 2 modeled time: 2099.00 ns (Gather 373.00 ns, Broadcast 1117.00 ns, DRAM export 0.00 ns)
+Layer 3 modeled time: 1086.00 ns (Gather 249.00 ns, Broadcast 621.00 ns, DRAM export 0.00 ns)
+Layer 4 modeled time: 232.00 ns (Gather 150.00 ns, Broadcast 0.00 ns, DRAM export 23.00 ns)
+4-core modeled time: 8466.00 ns
+Simulator host wall time: 33.12 ms
+CPU and simulator outputs: PASS (absolute tolerance 1e-5)
+Merge: sequential NoC Gather into Core 0 DMA K_BUFFER.
+Next-layer handoff: sequential unicast Broadcast through NoC.
+Gather/Broadcast times include DMA, Router, NoC and completion polling; these are not isolated network latencies. Existing NoC service parameters are preserved and not physically calibrated.
+No hardware speedup is established: Array/DRAM use placeholder latencies.

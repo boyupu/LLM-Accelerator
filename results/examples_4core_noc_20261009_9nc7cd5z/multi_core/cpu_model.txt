@@ -1,0 +1,2 @@
+4 8 silu weight1.bin bias1.bin
+8 2 none weight2.bin bias2.bin

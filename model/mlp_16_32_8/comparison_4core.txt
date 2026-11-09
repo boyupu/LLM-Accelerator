@@ -1,0 +1,13 @@
+Model: 16 -> 32 -> 8
+Layers: 2
+Physical cores: 4
+Parameters: 808; dense MACs per inference: 768
+CPU baseline: single-thread C++ float32, resident weights, batch size 1
+CPU median batch-average inference time: 525.75 ns
+Layer 1 modeled time: 114.00 ns
+Layer 2 modeled time: 83.00 ns
+4-core modeled time: 197.00 ns
+Simulator host wall time: 4.99 ms
+CPU and simulator outputs: PASS (absolute tolerance 1e-5)
+Intermediate layer merge is currently performed by the host runner and has zero modeled NoC latency.
+No hardware speedup is established: Array/DRAM use placeholder latencies.

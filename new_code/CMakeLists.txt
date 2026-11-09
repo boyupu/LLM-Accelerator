@@ -134,3 +134,20 @@ install(DIRECTORY NoC_sim/ DESTINATION include/NoC_sim
     FILES_MATCHING PATTERN "*.h")
 install(DIRECTORY utils/ DESTINATION include/utils  
     FILES_MATCHING PATTERN "*.h")
+
+
+# 4-core MLP runner
+add_executable(run_mlp_4core examples/multi_core/run_mlp_4core.cpp)
+
+target_link_libraries(run_mlp_4core PRIVATE
+    core_lib
+    Threads::Threads
+)
+
+target_compile_definitions(run_mlp_4core PRIVATE
+    MLP_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples/multi_core"
+)
+
+set_target_properties(run_mlp_4core PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+)

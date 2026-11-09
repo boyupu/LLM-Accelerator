@@ -1,0 +1,134 @@
+{
+  "layer1": {
+    "root_core": 0,
+    "buffer": "DMA K_BUFFER 0",
+    "output_length": 512,
+    "phases": [
+      {
+        "source_core": 0,
+        "offset": 0,
+        "length": 128,
+        "instructions": {
+          "0": "layer1_gather_local_core0.txt"
+        }
+      },
+      {
+        "source_core": 1,
+        "offset": 128,
+        "length": 128,
+        "instructions": {
+          "0": "layer1_gather_from_core1_recv.txt",
+          "1": "layer1_gather_from_core1_send.txt"
+        }
+      },
+      {
+        "source_core": 2,
+        "offset": 256,
+        "length": 128,
+        "instructions": {
+          "0": "layer1_gather_from_core2_recv.txt",
+          "2": "layer1_gather_from_core2_send.txt"
+        }
+      },
+      {
+        "source_core": 3,
+        "offset": 384,
+        "length": 128,
+        "instructions": {
+          "0": "layer1_gather_from_core3_recv.txt",
+          "3": "layer1_gather_from_core3_send.txt"
+        }
+      }
+    ],
+    "export_instruction": null,
+    "output_file": null
+  },
+  "layer2": {
+    "root_core": 0,
+    "buffer": "DMA K_BUFFER 0",
+    "output_length": 128,
+    "phases": [
+      {
+        "source_core": 0,
+        "offset": 0,
+        "length": 32,
+        "instructions": {
+          "0": "layer2_gather_local_core0.txt"
+        }
+      },
+      {
+        "source_core": 1,
+        "offset": 32,
+        "length": 32,
+        "instructions": {
+          "0": "layer2_gather_from_core1_recv.txt",
+          "1": "layer2_gather_from_core1_send.txt"
+        }
+      },
+      {
+        "source_core": 2,
+        "offset": 64,
+        "length": 32,
+        "instructions": {
+          "0": "layer2_gather_from_core2_recv.txt",
+          "2": "layer2_gather_from_core2_send.txt"
+        }
+      },
+      {
+        "source_core": 3,
+        "offset": 96,
+        "length": 32,
+        "instructions": {
+          "0": "layer2_gather_from_core3_recv.txt",
+          "3": "layer2_gather_from_core3_send.txt"
+        }
+      }
+    ],
+    "export_instruction": null,
+    "output_file": null
+  },
+  "layer3": {
+    "root_core": 0,
+    "buffer": "DMA K_BUFFER 0",
+    "output_length": 20,
+    "phases": [
+      {
+        "source_core": 0,
+        "offset": 0,
+        "length": 5,
+        "instructions": {
+          "0": "layer3_gather_local_core0.txt"
+        }
+      },
+      {
+        "source_core": 1,
+        "offset": 5,
+        "length": 5,
+        "instructions": {
+          "0": "layer3_gather_from_core1_recv.txt",
+          "1": "layer3_gather_from_core1_send.txt"
+        }
+      },
+      {
+        "source_core": 2,
+        "offset": 10,
+        "length": 5,
+        "instructions": {
+          "0": "layer3_gather_from_core2_recv.txt",
+          "2": "layer3_gather_from_core2_send.txt"
+        }
+      },
+      {
+        "source_core": 3,
+        "offset": 15,
+        "length": 5,
+        "instructions": {
+          "0": "layer3_gather_from_core3_recv.txt",
+          "3": "layer3_gather_from_core3_send.txt"
+        }
+      }
+    ],
+    "export_instruction": "layer3_gather_export_core0.txt",
+    "output_file": "output_4core.bin"
+  }
+}
