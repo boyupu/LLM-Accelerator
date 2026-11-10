@@ -50,7 +50,8 @@ struct PhaseTiming {
 
 static std::vector<PhaseTiming> executePlan(
     const ExecutionPlan& plan, const std::vector<Core<float>*>& cores,
-    const NoCSim<float>& noc, std::vector<double>& layer_times,
+    const NoCSim<float>& noc, const std::array<int, NUM_CORES>& core_to_node,
+    std::vector<double>& layer_times,
     std::vector<double>& gather_times, std::vector<double>& reshard_times,
     std::vector<double>& export_times) {
     const auto count = plan.strategies.size();
@@ -61,7 +62,7 @@ static std::vector<PhaseTiming> executePlan(
     waitForActiveCores(cores, std::vector<bool>(NUM_CORES, true), 10000, 1, noc);
     // Each controller reads the manifest once and selects/decodes its own files.
     for (size_t core = 0; core < NUM_CORES; ++core)
-        cores[core]->loadExecutionPlan(plan.manifest_path, core);
+        cores[core]->loadExecutionPlan(plan.manifest_path, core, core_to_node[core]);
     std::vector<PhaseTiming> timings;
     for (size_t index = 0; index < plan.phases.size(); ++index) {
         const auto& phase = plan.phases[index];
@@ -81,7 +82,7 @@ static std::vector<PhaseTiming> executePlan(
         const size_t layer_index = (phase.layer - 1) % count;
         layer_times[layer_index] += elapsed;
         if (phase.kind == "gather") gather_times[layer_index] += elapsed;
-        if (phase.kind == "reshard") reshard_times[layer_index] += elapsed;
+        if (phase.kind == "reshard" || phase.kind == "broadcast") reshard_times[layer_index] += elapsed;
         if (phase.kind == "export") export_times[layer_index] += elapsed;
         timings.push_back({layer_index + 1, phase.kind, elapsed, (phase.layer - 1) / count});
         std::cout << "Plan layer " << phase.layer << " [" << phase.kind << "]: " << elapsed << " ns\n";

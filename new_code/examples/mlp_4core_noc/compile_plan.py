@@ -16,7 +16,7 @@ from generate import generate
 
 
 def compile_model(model_path, folder, strategy="auto", layer_strategies=None, plan_path=None, cost_path=None,
-                  profile_path=None):
+                  profile_path=None, transport="unicast"):
     model_path = Path(model_path).resolve()
     if model_path.is_dir():
         model_path /= "model.json"
@@ -53,7 +53,7 @@ def compile_model(model_path, folder, strategy="auto", layer_strategies=None, pl
     (folder / "partition_plan.json").write_text('{"status": "compiling"}\n', encoding="ascii")
     if measured is not None:
         (folder / "profiled_costs.json").write_text(json.dumps(measured, indent=2) + "\n", encoding="ascii")
-    plan = lower_plan(folder, model, strategies, cost, audit if requested is None else [], measured)
+    plan = lower_plan(folder, model, strategies, cost, audit if requested is None else [], measured, transport)
     print("\nPartition plan: " + " -> ".join(item.name for item in strategies))
     print(f"Estimated cycles: {plan['estimated_cycles']}; NoC payload: {plan['noc_payload_bytes']} bytes")
     print(f"Selection cost: {plan['selection_cost_cycles']} cycles ({plan['selection_cost_source']})")
@@ -71,9 +71,11 @@ def main():
     options.add_argument("--plan", type=Path, help="JSON with layers containing strategy and cores")
     parser.add_argument("--cost-model", type=Path, help="JSON overrides for analytical cost and capacity parameters")
     parser.add_argument("--profile-costs", type=Path, help="Complete measured per-layer and reshard cost table")
+    parser.add_argument("--transport", choices=("unicast", "broadcast"), default="unicast",
+                        help="Use one NoC multicast packet for complete-vector fan-out boundaries")
     args = parser.parse_args()
     compile_model(args.model, args.output, args.strategy, args.layer_strategies, args.plan, args.cost_model,
-                  args.profile_costs)
+                  args.profile_costs, args.transport)
 
 
 if __name__ == "__main__":

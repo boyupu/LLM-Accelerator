@@ -110,10 +110,16 @@ using VectorInstPtr_t = std::shared_ptr<VectorInst_t>;
 class NoCInst_t: public BaseInst_t {
     public:
         explicit NoCInst_t(int src_id, int dst_id, LLM_SIM_BUF::BaseAddrPtr_t src_buf, LLM_SIM_BUF::BaseAddrPtr_t dst_buf, int index, int length) : 
-        src_id(src_id), dst_id(dst_id), src_buf(src_buf), dst_buf(dst_buf), index(index), length(length) { this->type_ = InstType_t::NOC; }
+        src_id(src_id), dst_id(dst_id), dst_ids{dst_id}, src_buf(src_buf), dst_buf(dst_buf), index(index), length(length) { this->type_ = InstType_t::NOC; }
+        explicit NoCInst_t(int src_id, std::vector<int> dst_ids, LLM_SIM_BUF::BaseAddrPtr_t src_buf, LLM_SIM_BUF::BaseAddrPtr_t dst_buf, int index, int length) :
+        src_id(src_id), dst_id(dst_ids.empty() ? -1 : dst_ids.front()), dst_ids(std::move(dst_ids)), src_buf(src_buf), dst_buf(dst_buf), index(index), length(length) { this->type_ = InstType_t::NOC; }
         // NOC-specific members and methods
         const int src_id;
+        // Legacy first-destination view retained for existing unit tests.
         const int dst_id;
+        // One destination is a unicast.  Multiple destinations are a single
+        // multicast packet; routers replicate it only where the XY paths fork.
+        const std::vector<int> dst_ids;
         const LLM_SIM_BUF::BaseAddrPtr_t src_buf;
         const LLM_SIM_BUF::BaseAddrPtr_t dst_buf;
         const int index; 

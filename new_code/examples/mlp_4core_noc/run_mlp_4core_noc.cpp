@@ -1,6 +1,7 @@
 #include <systemc.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -19,6 +20,24 @@
 static constexpr size_t NUM_CORES = 4;
 static_assert(LLM_SIM_NOC::NODE_NUM >= NUM_CORES,
               "The NoC must have a node for each core");
+
+struct Topology { std::string name; std::array<int, NUM_CORES> nodes; };
+
+static Topology parseTopology(int argc, char* argv[], const char*& model_path) {
+    Topology topology{"1x4", {0, 1, 2, 3}};
+    model_path = nullptr;
+    for (int index = 1; index < argc; ++index) {
+        const std::string argument(argv[index]);
+        if (argument.rfind("--topology=", 0) == 0) {
+            const auto value = argument.substr(11);
+            if (value == "1x4") topology = {"1x4", {0, 1, 2, 3}};
+            else if (value == "2x2") topology = {"2x2", {0, 1, 8, 9}};
+            else throw std::runtime_error("--topology must be 1x4 or 2x2");
+        } else if (!model_path) model_path = argv[index];
+        else throw std::runtime_error("Usage: run_mlp_4core_noc [model-directory] [--topology=1x4|2x2]");
+    }
+    return topology;
+}
 
 
 // ============================================================
@@ -379,14 +398,16 @@ int sc_main(int argc, char* argv[])
 {
     try
     {
+        const char* model_argument = nullptr;
+        const Topology topology = parseTopology(argc, argv, model_argument);
         // ----------------------------------------------------
         // Select model directory
         // ----------------------------------------------------
 
         const auto folder =
             std::filesystem::absolute(
-                argc > 1
-                    ? argv[1]
+                model_argument
+                    ? model_argument
                     : MLP_EXAMPLE_DIR
             );
 
@@ -543,25 +564,25 @@ int sc_main(int argc, char* argv[])
         Core<float> core0(
             "core0",
             first_instruction[0],
-            0, true, dram_timing
+            topology.nodes[0], true, dram_timing
         );
 
         Core<float> core1(
             "core1",
             first_instruction[1],
-            1, true, dram_timing
+            topology.nodes[1], true, dram_timing
         );
 
         Core<float> core2(
             "core2",
             first_instruction[2],
-            2, true, dram_timing
+            topology.nodes[2], true, dram_timing
         );
 
         Core<float> core3(
             "core3",
             first_instruction[3],
-            3, true, dram_timing
+            topology.nodes[3], true, dram_timing
         );
 
         core0.clk(clk);
@@ -577,8 +598,7 @@ int sc_main(int argc, char* argv[])
             &core3
         };
 
-        // Core i uses mesh node i, matching its Router ID above.
-        // On the existing 8x8 mesh these are four nodes in the first row.
+        // Logical compute cores connect to the selected physical mesh nodes.
         // Unused nodes still need channels for SystemC port elaboration;
         // no traffic is injected into those nodes.
         using PacketPtr = LLM_SIM_NOC::PacketPtr_t<float>;
@@ -591,19 +611,26 @@ int sc_main(int argc, char* argv[])
         NoCSim<float> noc("noc");
         noc.clk(clk);
 
-        for (size_t node = 0; node < LLM_SIM_NOC::NODE_NUM; ++node) {
-            if (node < NUM_CORES) {
+        std::array<int, LLM_SIM_NOC::NODE_NUM> node_to_core{};
+        node_to_core.fill(-1);
+        for (size_t core = 0; core < NUM_CORES; ++core)
+            node_to_core[static_cast<size_t>(topology.nodes[core])] = static_cast<int>(core);
+        for (size_t node = 0, unused = 0; node < LLM_SIM_NOC::NODE_NUM; ++node) {
+            const int core = node_to_core[node];
+            if (core >= 0) {
                 // Router -> sc_fifo -> NoCSim -> custom fifo -> Router.
-                noc.in_ports[node](cores[node]->packet_out_fifo);
-                noc.out_fifos[node](cores[node]->packet_in_fifo);
+                noc.in_ports[node](cores[static_cast<size_t>(core)]->packet_out_fifo);
+                noc.out_fifos[node](cores[static_cast<size_t>(core)]->packet_in_fifo);
             } else {
-                noc.in_ports[node](unused_packet_inputs[node - NUM_CORES]);
-                noc.out_fifos[node](unused_packet_outputs[node - NUM_CORES]);
+                noc.in_ports[node](unused_packet_inputs[unused]);
+                noc.out_fifos[node](unused_packet_outputs[unused++]);
             }
         }
 
         std::cout
-            << "NoC connected: Core 0..3 -> mesh nodes 0..3; "
+            << "NoC topology " << topology.name << ": Core 0..3 -> mesh nodes {"
+            << topology.nodes[0] << ", " << topology.nodes[1] << ", "
+            << topology.nodes[2] << ", " << topology.nodes[3] << "}; "
             << LLM_SIM_NOC::NODE_NUM << " nodes, shared 1 ns clock.\n"
             << (planned ? "Compiled phase schedule enabled.\n"
                         : "Sequential NoC Gather and unicast Broadcast enabled.\n");
@@ -667,7 +694,7 @@ int sc_main(int argc, char* argv[])
         // ====================================================
 
         if (planned) {
-            phase_timings = executePlan(execution_plan, cores, noc, layer_times_ns,
+            phase_timings = executePlan(execution_plan, cores, noc, topology.nodes, layer_times_ns,
                 gather_times_ns, broadcast_times_ns, export_times_ns);
         } else {
         for (size_t layer_index = 0;
