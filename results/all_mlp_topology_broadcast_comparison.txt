@@ -1,0 +1,66 @@
+All integrated MLP / NoC topology comparison
+==============================================
+
+Scope
+-----
+Repository: LLM-Accelerator-4core-1x4-mesh-NoC-old
+Models: every MLP model under model/ at the time of this experiment (11 total)
+Batch size: 32 for every model
+Physical compute cores: 4
+Partition strategy: fixed output4 -> output4 for every model
+Clock: existing simulator 1 ns clock
+DRAM: existing shared-DRAM model, held constant across all groups
+Correctness: all 33 model runs PASSed CPU/simulator output validation (1e-5)
+
+Configurations
+--------------
+A = 1x4 mesh + sequential unicast, nodes {0, 1, 2, 3}
+B = 2x2 mesh + sequential unicast, nodes {0, 1, 8, 9}
+C = 2x2 mesh + multicast broadcast, nodes {0, 1, 8, 9}
+
+For C, an output-sharded consumer receives a complete activation through one
+multicast packet from core 0; the NoC routing tree replicates it at path forks.
+Input-sharded transitions retain unicast because receivers require different
+activation slices.
+
+Full-batch modeled time (ns)
+----------------------------
+Model                              A: 1x4/U    B: 2x2/U    C: 2x2/B
+mlp_16_32_8                            37925        35621        31845
+mlp_64_128_64_20                      181925       172453       158757
+mlp_128_64_10                          95717        92133        86821
+mlp_128_64_10_linear                   94629        91045        85733
+mlp_256_128_64_10                     314917       305573       291877
+mlp_256_1024_256_20                  2943461      2890469      2824549
+mlp_256_256_256_256_64_10           1349637      1313413      1264517
+mlp_512_512_128_20                  1847077      1819685      1784485
+mlp_512_512_512_20                  2942533      2899781      2846149
+mlp_513_257_129_20                  1006629       989349       966053
+mlp_1024_512_256_128_20             3734149      3695877      3646149
+
+Relative modeled-time reduction
+-------------------------------
+Model                              A -> B      B -> C      A -> C
+mlp_16_32_8                            6.1%        10.6%       16.0%
+mlp_64_128_64_20                      5.2%         7.9%       12.7%
+mlp_128_64_10                         3.7%         5.8%        9.3%
+mlp_128_64_10_linear                  3.8%         5.8%        9.4%
+mlp_256_128_64_10                     3.0%         4.5%        7.3%
+mlp_256_1024_256_20                   1.8%         2.3%        4.0%
+mlp_256_256_256_256_64_10             2.7%         3.7%        6.3%
+mlp_512_512_128_20                    1.5%         1.9%        3.4%
+mlp_512_512_512_20                    1.5%         1.8%        3.3%
+mlp_513_257_129_20                    1.7%         2.4%        4.0%
+mlp_1024_512_256_128_20               1.0%         1.3%        2.4%
+
+Interpretation
+--------------
+1. B vs A isolates the benefit of changing only the active-node placement
+   from a 1x4 row to a compact 2x2 mesh region while retaining unicast.
+2. C vs B isolates multicast broadcast on the same 2x2 placement.
+3. Small models obtain the largest relative improvement because activation
+   distribution is a larger share of their full execution time.
+4. Large models still improve in absolute nanoseconds, but compute and shared
+   DRAM time form a larger portion of the total, lowering the relative gain.
+5. These are complete batch-32 modeled times. They are not single-request
+   latency and should not be compared directly with old batch-1 result files.

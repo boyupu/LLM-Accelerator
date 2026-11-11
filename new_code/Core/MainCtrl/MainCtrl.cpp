@@ -416,7 +416,7 @@ std::vector<BaseInstPtr_t> MainCtrl::readInstructions(const std::string& path, b
     return result;
 }
 
-void MainCtrl::loadExecutionPlan(const std::string& path, size_t core_id) {
+void MainCtrl::loadExecutionPlan(const std::string& path, size_t core_id, int noc_node_id) {
     if (!dispatch_complete_ || execution_requested_ ||
         (plan_loaded_ && next_plan_phase_ != planPhaseCount()))
         throw std::logic_error("MainCtrl: cannot replace an active instruction stream or unfinished plan");
@@ -431,7 +431,8 @@ void MainCtrl::loadExecutionPlan(const std::string& path, size_t core_id) {
             // Validate NoC source IDs against the physical core running them.
             for (const auto& inst : programs[index]) {
                 if (inst->getType() == InstType_t::NOC &&
-                    std::static_pointer_cast<LLM_SIM_INST::NoCInst_t>(inst)->src_id != static_cast<int>(core_id))
+                    std::static_pointer_cast<LLM_SIM_INST::NoCInst_t>(inst)->src_id !=
+                        (noc_node_id < 0 ? static_cast<int>(core_id) : noc_node_id))
                     throw std::invalid_argument("MainCtrl: planned NoC sender does not match this core");
             }
         }

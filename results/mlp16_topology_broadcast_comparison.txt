@@ -1,0 +1,57 @@
+Integrated MLP / NoC comparison
+================================
+
+Model: mlp_16_32_8 (16 -> 32 -> 8)
+Batch size: 32
+Physical compute cores: 4
+All runs: PASS (CPU and simulator output absolute tolerance 1e-5)
+
+Experimental groups
+-------------------
+A. 1x4 mesh + sequential unicast
+   Core 0..3 -> mesh nodes {0, 1, 2, 3}
+
+B. 2x2 mesh + sequential unicast
+   Core 0..3 -> mesh nodes {0, 1, 8, 9}
+
+C. 2x2 mesh + multicast broadcast
+   Core 0..3 -> mesh nodes {0, 1, 8, 9}
+   A complete activation is sent once from core 0 and replicated by the NoC
+   at routing branches for output-sharded consumer layers.
+
+Modeled execution time (ns)
+---------------------------
+Configuration                    Layer 1      Layer 2      Full model
+1x4 + unicast                    24352        13568        37925
+2x2 + unicast                    22432        13184        35621
+2x2 + broadcast                  18656        13184        31845
+
+Layer 1 distribution / reshard time (ns)
+-----------------------------------------
+1x4 + unicast                    12960
+2x2 + unicast                    11040
+2x2 + broadcast                   7264
+
+Differences
+-----------
+2x2 topology benefit (A - B):
+  2304 ns faster; 6.1% reduction of full-model modeled time.
+
+Broadcast benefit on 2x2 (B - C):
+  3776 ns faster; 10.6% reduction of full-model modeled time.
+
+Combined benefit (A - C):
+  6080 ns faster; 16.0% reduction of full-model modeled time.
+
+Interpretation
+--------------
+The topology and broadcast improvements occur primarily at the Layer 1 to
+Layer 2 handoff. Layer 2 is final, so it has no next-layer activation
+distribution; its time is therefore nearly unchanged across configurations.
+
+Reproducibility notes
+---------------------
+The runs used a fixed output4 -> output4 partition plan. The model's current
+batch size is 32, so these numbers are complete-batch times, not batch-size-1
+latencies. All other simulator settings, including the shared DRAM model,
+were held constant across the three configurations.

@@ -11,12 +11,13 @@ import shutil
 import sys
 
 from partition import CostModel, lower_plan, parse_strategy, select_strategies, validate_model, validate_profile
+from prepare_topology_run import remap_directory
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mlp"))
 from generate import generate
 
 
 def compile_model(model_path, folder, strategy="auto", layer_strategies=None, plan_path=None, cost_path=None,
-                  profile_path=None):
+                  profile_path=None, transport="broadcast", topology="2x2"):
     model_path = Path(model_path).resolve()
     if model_path.is_dir():
         model_path /= "model.json"
@@ -53,7 +54,10 @@ def compile_model(model_path, folder, strategy="auto", layer_strategies=None, pl
     (folder / "partition_plan.json").write_text('{"status": "compiling"}\n', encoding="ascii")
     if measured is not None:
         (folder / "profiled_costs.json").write_text(json.dumps(measured, indent=2) + "\n", encoding="ascii")
-    plan = lower_plan(folder, model, strategies, cost, audit if requested is None else [], measured)
+    plan = lower_plan(folder, model, strategies, cost, audit if requested is None else [], measured, transport)
+    # Plans are generated with logical core IDs.  Store physical node IDs so a
+    # default runner invocation uses the compact 2x2 placement consistently.
+    remap_directory(folder, topology)
     print("\nPartition plan: " + " -> ".join(item.name for item in strategies))
     print(f"Estimated cycles: {plan['estimated_cycles']}; NoC payload: {plan['noc_payload_bytes']} bytes")
     print(f"Selection cost: {plan['selection_cost_cycles']} cycles ({plan['selection_cost_source']})")
@@ -71,9 +75,13 @@ def main():
     options.add_argument("--plan", type=Path, help="JSON with layers containing strategy and cores")
     parser.add_argument("--cost-model", type=Path, help="JSON overrides for analytical cost and capacity parameters")
     parser.add_argument("--profile-costs", type=Path, help="Complete measured per-layer and reshard cost table")
+    parser.add_argument("--transport", choices=("unicast", "broadcast"), default="broadcast",
+                        help="Use one NoC multicast packet for complete-vector fan-out boundaries")
+    parser.add_argument("--topology", choices=("1x4", "2x2"), default="2x2",
+                        help="Physical mesh placement written into generated NoC instructions (default: 2x2)")
     args = parser.parse_args()
     compile_model(args.model, args.output, args.strategy, args.layer_strategies, args.plan, args.cost_model,
-                  args.profile_costs)
+                  args.profile_costs, args.transport, args.topology)
 
 
 if __name__ == "__main__":

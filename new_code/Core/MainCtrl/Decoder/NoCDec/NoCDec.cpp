@@ -5,12 +5,13 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <vector>
 
 using namespace LLM_SIM_INST;
 using namespace LLM_SIM_BUF;
 
 // Text format:
-//   NOC <src_id> <dst_id>
+//   NOC <src_id> <dst_id[,dst_id...]>
 //       <src_mod> <src_buftype> <src_bufid>
 //       <dst_mod> <dst_buftype> <dst_bufid>
 //       <index> <length>
@@ -81,19 +82,32 @@ static BaseAddrPtr_t nocParseAddr(std::istringstream& iss) {
 }
 
 BaseInstPtr_t NoCDec::decode(const std::string& inst_str) {
-    // Format: NOC <src_id> <dst_id>
+    // Format: NOC <src_id> <dst_id[,dst_id...]>
     //             <src_mod> <src_buftype> <src_bufid>
     //             <dst_mod> <dst_buftype> <dst_bufid>
     //             <index> <length>
     std::istringstream iss(inst_str);
     std::string opcode;
-    int src_id = 0, dst_id = 1, index = 0, length = 64;
-    iss >> opcode >> src_id >> dst_id;
+    int src_id = 0, index = 0, length = 64;
+    std::string destinations;
+    iss >> opcode >> src_id >> destinations;
+    std::vector<int> dst_ids;
+    std::stringstream destination_stream(destinations);
+    std::string destination;
+    while (std::getline(destination_stream, destination, ',')) {
+        if (destination.empty())
+            throw std::invalid_argument("NOC destination list contains an empty node ID");
+        dst_ids.push_back(std::stoi(destination));
+    }
+    if (dst_ids.empty())
+        throw std::invalid_argument("NOC instruction requires at least one destination");
     auto src_buf = nocParseAddr(iss);
     auto dst_buf = nocParseAddr(iss);
     iss >> index >> length;
 
-    auto inst = std::make_shared<NoCInst_t>(src_id, dst_id, src_buf, dst_buf, index, length);
-    inst->cast_type = LLM_SIM_NOC::CastType::UNICAST;
+    auto inst = std::make_shared<NoCInst_t>(src_id, std::move(dst_ids), src_buf, dst_buf, index, length);
+    inst->cast_type = inst->dst_ids.size() == 1
+        ? LLM_SIM_NOC::CastType::UNICAST
+        : LLM_SIM_NOC::CastType::MULTICAST;
     return inst;
 }

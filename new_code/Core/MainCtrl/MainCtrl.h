@@ -35,7 +35,7 @@ public:
     // Load the compiler's manifest once and predecode this core's local programs.
     // A cluster barrier releases the next phase on every physical core together;
     // MainCtrl owns phase selection, local participation, and instruction dispatch.
-    void loadExecutionPlan(const std::string& path, size_t core_id);
+    void loadExecutionPlan(const std::string& path, size_t core_id, int noc_node_id = -1);
     void startNextPlanPhase();
     bool hasExecutionPlan() const { return plan_loaded_; }
     size_t nextPlanPhase() const { return next_plan_phase_; }

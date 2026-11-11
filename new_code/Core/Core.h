@@ -52,7 +52,9 @@ public:
     void loadInstructions(const std::string& path) { main_ctrl->loadInstructions(path); }
     void startExecution() { main_ctrl->startExecution(); }
     bool dispatchComplete() const { return main_ctrl->dispatchComplete(); }
-    void loadExecutionPlan(const std::string& path, size_t core_id) { main_ctrl->loadExecutionPlan(path, core_id); }
+    void loadExecutionPlan(const std::string& path, size_t core_id, int noc_node_id = -1) {
+        main_ctrl->loadExecutionPlan(path, core_id, noc_node_id);
+    }
     void startNextPlanPhase() { main_ctrl->startNextPlanPhase(); }
     size_t nextPlanPhase() const { return main_ctrl->nextPlanPhase(); }
     bool planDispatchComplete() const { return main_ctrl->planDispatchComplete(); }

@@ -95,7 +95,7 @@ inline CompiledExecutionPlan readExecutionPlan(const std::string& path) {
             tag != "PHASE" || phase.layer < previous_layer || phase.layer > count ||
             phase.timeout == 0 || participants == 0 || participants > plan.physical_cores ||
             (phase.kind != "input" && phase.kind != "compute" && phase.kind != "reduction" &&
-             phase.kind != "postprocess" && phase.kind != "reshard" &&
+             phase.kind != "postprocess" && phase.kind != "reshard" && phase.kind != "broadcast" &&
              phase.kind != "gather" && phase.kind != "export"))
             throw std::runtime_error("Invalid execution phase");
         std::set<size_t> seen;

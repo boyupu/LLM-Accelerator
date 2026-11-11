@@ -176,11 +176,19 @@ class CostModel:
             else:
                 cost = ((length - 1) // self.vector_chunk) * self.silu_latency + self.silu_overhead
         elif words[0] == "NOC":
-            src, dst = map(int, words[1:3])
-            hops = abs(src % self.mesh_width - dst % self.mesh_width) + abs(src // self.mesh_width - dst // self.mesh_width)
+            src = int(words[1])
+            destinations = [int(dst) for dst in words[2].split(",")]
             # Router uses bytes as flit_size; service is charged at each hop.
             service = self.noc_flit_cycles + (4 * int(words[-1]) - 1) // self.noc_lanes
-            cost = hops * (self.noc_flit_cycles + service) + 2
+            # A multicast completes when its slowest branch completes.  The
+            # SystemC NoC models shared prefixes and forks; this is only the
+            # planner's conservative branch-latency estimate.
+            cost = max(
+                (abs(src % self.mesh_width - dst % self.mesh_width) +
+                 abs(src // self.mesh_width - dst // self.mesh_width)) *
+                (self.noc_flit_cycles + service) + 2
+                for dst in destinations
+            )
         else:
             raise ValueError(f"Unknown instruction in cost model: {line}")
         return cost + self.instruction_overhead
@@ -304,7 +312,7 @@ def gather_phases(number, length, strategy):
     return result
 
 
-def boundary_phases(index, length, previous, following, next_cols):
+def boundary_phases(index, length, previous, following, next_cols, transport="unicast"):
     number = index + 1
     # Identical slices: each previous output is already the next local input.
     if previous.axis == "output" and following.axis == "input" and previous.cores == following.cores:
@@ -317,6 +325,20 @@ def boundary_phases(index, length, previous, following, next_cols):
         item["kind"] = "reshard"
     source = "DMA K_BUFFER 0" if sharded else "VECTOR OUT 0"
     slices = ranges(length, following.cores) if following.axis == "input" else [(0, length)] * following.cores
+    # Only output-sharded consumers need the same complete activation at every
+    # core.  Emit one multicast packet for that fan-out; input sharding needs
+    # distinct slices and deliberately remains unicast.
+    if transport == "broadcast" and following.axis == "output" and following.cores > 1:
+        destinations = [core for core, (start, end) in enumerate(slices)
+                        if end > start and core < next_cols and core != 0]
+        programs = {0: [dma(source, "ARRAY IN 0", length)]}
+        if destinations:
+            programs[0] = [dma(source, "ARRAY IN 0", length),
+                           dma(source, "NOC WRITE 0", length),
+                           f"NOC 0 {','.join(str(core) for core in destinations)} NOC WRITE 0 ARRAY IN 0 0 {length}"]
+            programs.update({core: [dma("NOC READ 0", "ARRAY IN 0", length)]
+                             for core in destinations})
+        return result + [phase(number, "broadcast", programs, 4 * length)]
     # Output partitions with zero neurons are idle and need no input copy.
     for core, (start, end) in enumerate(slices):
         if end == start:
@@ -435,7 +457,9 @@ def save_floats(path, values):
     path.write_bytes(struct.pack(f"<{len(values)}f", *values))
 
 
-def lower_plan(folder, model, strategies, cost, audit, measured=None):
+def lower_plan(folder, model, strategies, cost, audit, measured=None, transport="unicast"):
+    if transport not in ("unicast", "broadcast"):
+        raise ValueError("transport must be unicast or broadcast")
     phases = []
     layers = []
     samples = input_samples(model)
@@ -445,7 +469,7 @@ def lower_plan(folder, model, strategies, cost, audit, measured=None):
         number = index + 1
         layer = model["layers"][index]
         if index:
-            phases += boundary_phases(index - 1, rows, strategies[index - 1], strategy, cols)
+            phases += boundary_phases(index - 1, rows, strategies[index - 1], strategy, cols, transport)
         phases += layer_phases(model, index, strategy)
         shards = []
         for core, (start, end) in enumerate(ranges(rows if strategy.axis == "input" else cols, strategy.cores)):
@@ -525,7 +549,7 @@ def lower_plan(folder, model, strategies, cost, audit, measured=None):
             "selection_cost_cycles": path_cost(model, strategies, cost, measured),
             "noc_payload_bytes": sum(item["noc_bytes"] for item in lowered),
             "layers": layers, "phases": lowered, "search": audit,
-            "runtime_manifest": "execution_plan.txt"}
+            "runtime_manifest": "execution_plan.txt", "distribution_transport": transport}
     if measured is not None:
         plan["profile_costs"] = "profiled_costs.json"
         plan["profile_measurement_batch_size"] = measured.get("measurement_batch_size", batch)

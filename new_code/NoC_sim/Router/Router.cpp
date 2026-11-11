@@ -94,7 +94,7 @@ LLM_SIM_NOC::PacketPtr_t<T> Router<T>::data2packet(
     packet_ptr->payload.data         = data_ptr->value;
     packet_ptr->payload.dst_addr_ptr = inst_ptr->dst_buf;
     packet_ptr->src_id               = router_id;
-    packet_ptr->dst_ids              = {inst_ptr->dst_id};
+    packet_ptr->dst_ids              = inst_ptr->dst_ids;
     packet_ptr->flit_size            = static_cast<int>(sizeof(T) * data_ptr->value.size());
     packet_ptr->cast_type            = inst_ptr->cast_type;
     return packet_ptr;
