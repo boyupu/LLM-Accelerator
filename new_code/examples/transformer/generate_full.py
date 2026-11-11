@@ -1,4 +1,4 @@
-"""Compile a tiny complete decoder-only Transformer forward graph to Core instructions."""
+"""Compile a complete decoder Transformer, with optional bounded projection tiling."""
 import json
 import math
 from pathlib import Path
@@ -30,13 +30,15 @@ def save(path, values):
 
 
 class Builder:
-    def __init__(self, root, mixed_bf16=False):
+    def __init__(self, root, mixed_bf16=False, tiled_projections=False):
         self.root = root
         self.mixed_bf16 = mixed_bf16
+        self.tiled_projections = tiled_projections
         self.constants, self.outputs, self.data = {}, {}, {}
         self.graph, self.instructions = [], []
         self.fusions = []
         self.elided = set()
+        self.runtime_inputs = set()
 
     def constant(self, name, values):
         self.constants[name] = len(values)
@@ -47,10 +49,13 @@ class Builder:
         if name not in self.outputs:
             self.outputs[name] = length
             self.data[name] = [0.0] * length
+        elif length > self.outputs[name]:
+            self.data[name].extend([0.0] * (length - self.outputs[name]))
+            self.outputs[name] = length
         return name
 
     def path(self, name):
-        return name if name in self.constants else "state_" + name
+        return name if name in self.constants and name not in self.runtime_inputs else "state_" + name
 
     def read(self, name, offset, length, dst):
         self.instructions += [f"DRAM 1 {self.path(name)}.bin {offset * 4} {length * 4}",
@@ -69,15 +74,16 @@ class Builder:
         self.read(src, src_offset, length, "DMA K_BUFFER")
         self.write(dst, dst_offset, length, "DMA K_BUFFER")
 
-    def project_batch(self, src, weight, dst, rows, cols, seq):
+    def project_batch(self, src, weight, dst, rows, cols, seq, start):
         self.alloc(dst, seq * cols)
         low = self.mixed_bf16 and weight != "lm_head"
         weight_path = f"{weight}.bf16.bin" if low else f"{weight}.bin"
         if low:
             packed = [bf16_bits(value) for value in self.data[weight]]
             (self.root / weight_path).write_bytes(struct.pack("<" + "H" * len(packed), *packed))
-        self.instructions.append(f"ARRAY {'LOAD_BF16' if low else 'LOAD'} {rows} {cols} {weight_path} 0 {rows * cols * (2 if low else 4)}")
-        for token in range(seq):
+        if not self.tiled_projections:
+            self.instructions.append(f"ARRAY {'LOAD_BF16' if low else 'LOAD'} {rows} {cols} {weight_path} 0 {rows * cols * (2 if low else 4)}")
+        for token in range(start, seq):
             self.record("LINEAR_BF16" if low else "LINEAR", src, weight, dst, token * rows, token * cols, rows, cols)
             out = [0.0] * cols
             for row in range(rows):
@@ -87,7 +93,8 @@ class Builder:
                     out[col] = f32(out[col] + f32(x * w))
             self.data[dst][token * cols:(token + 1) * cols] = out
             self.read(src, token * rows, rows, "ARRAY IN")
-            self.instructions.append(f"ARRAY {'IS_BF16' if low else 'IS'} {rows} {cols} REUSE")
+            operand = f"{weight_path} 0 {rows * cols * 4}" if self.tiled_projections else "REUSE"
+            self.instructions.append(f"ARRAY {'IS_BF16' if low else 'IS'} {rows} {cols} {operand}")
             self.write(dst, token * cols, cols, "ARRAY OUT")
 
     def vector(self, op, a, b, dst, ao, bo, do, length):
@@ -162,82 +169,168 @@ class Builder:
         self.write(ctx, 0, head_dim, "ARRAY OUT")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bf16", action="store_true", help="BF16 projections, FP32 accumulation; FP32 attention and LM head")
-    args = parser.parse_args()
-    root = Path(__file__).resolve().parents[3] / ("model/full_transformer_2l_4h_32d_bf16" if args.bf16 else "model/full_transformer_2l_4h_32d")
-    root.mkdir(parents=True, exist_ok=True)
-    seq, width, hidden, heads, depth, vocab = 4, 32, 64, 4, 2, 32
-    dim, token_ids = width // heads, [3, 7, 2, 11]
-    rng = random.Random(42)
-    b = Builder(root, args.bf16)
-    b.constant("embedding", [f32(rng.uniform(-1, 1)) for _ in range(vocab * width)])
-    b.constant("gamma", [1.0] * width)
-    for token in range(seq):
-        angles = [token / 10000 ** (2 * pair / dim) for pair in range(dim // 2)]
-        b.constant(f"rope{token}", [f32(value) for angle in angles for value in (math.cos(angle), math.sin(angle))])
-    b.alloc("embedding_out", seq * width)
-    for position, token in enumerate(token_ids): b.copy("embedding", "embedding_out", token * width, position * width, width)
+def emit_layers(b, start, seq, width, hidden, heads, depth, vocab, *, step_embeddings=False, output_softmax=True):
+    dim = width // heads
     current = "embedding_out"
     for layer in range(depth):
         prefix = f"l{layer}_"
-        for suffix, rows, cols in (("wqkv", width, 3 * width), ("wo", width, width),
-                                   ("wg", width, hidden), ("wu", width, hidden), ("wd", hidden, width)):
-            scale = math.sqrt(3 / rows)
-            b.constant(prefix + suffix, [f32(rng.uniform(-scale, scale)) for _ in range(rows * cols)])
+        if step_embeddings:
+            stepped = b.alloc(prefix + "step_input", seq * width)
+            for t in range(start, seq):
+                b.vector("ADD", current, prefix + "step", stepped, t * width, 0, t * width, width)
+            current = stepped
         norm = b.alloc(prefix + "norm1", seq * width)
-        for t in range(seq): b.vector("RMS_NORM", current, "gamma", norm, t * width, 0, t * width, width)
+        for t in range(start, seq): b.vector("RMS_NORM", current, prefix + "attn_gamma", norm, t * width, 0, t * width, width)
         qkv = prefix + "qkv"
-        b.project_batch(norm, prefix + "wqkv", qkv, width, 3 * width, seq)
+        b.project_batch(norm, prefix + "wqkv", qkv, width, 3 * width, seq, start)
         concat = b.alloc(prefix + "concat", seq * width)
         for head in range(heads):
             q, k, v = (b.alloc(prefix + f"{name}h{head}", seq * dim) for name in ("q", "k", "v"))
-            for t in range(seq):
+            for t in range(start, seq):
                 for part, dst in ((0, q), (1, k), (2, v)):
                     b.copy(qkv, dst, t * 3 * width + part * width + head * dim, t * dim, dim)
                     if part < 2: b.vector("ROPE", dst, f"rope{t}", dst, t * dim, 0, t * dim, dim)
-            for t in range(seq):
+            for t in range(start, seq):
                 base = prefix + f"h{head}t{t}_"
                 b.attention(q, k, v, base + "score", base + "prob", base + "context", t, dim)
                 b.copy(base + "context", concat, 0, t * width + head * dim, dim)
         proj = prefix + "projection"
-        b.project_batch(concat, prefix + "wo", proj, width, width, seq)
+        b.project_batch(concat, prefix + "wo", proj, width, width, seq, start)
         residual = b.alloc(prefix + "residual", seq * width)
         norm2 = b.alloc(prefix + "norm2", seq * width)
-        for t in range(seq):
+        for t in range(start, seq):
             b.vector("ADD", proj, current, residual, t * width, t * width, t * width, width)
-            b.vector("RMS_NORM", residual, "gamma", norm2, t * width, 0, t * width, width)
+            b.vector("RMS_NORM", residual, prefix + "ffn_gamma", norm2, t * width, 0, t * width, width)
         gate, up = prefix + "gate", prefix + "up"
-        b.project_batch(norm2, prefix + "wg", gate, width, hidden, seq)
-        b.project_batch(norm2, prefix + "wu", up, width, hidden, seq)
+        b.project_batch(norm2, prefix + "wg", gate, width, hidden, seq, start)
+        b.project_batch(norm2, prefix + "wu", up, width, hidden, seq, start)
         silu, gated = b.alloc(prefix + "silu", seq * hidden), b.alloc(prefix + "gated", seq * hidden)
-        for t in range(seq):
+        for t in range(start, seq):
             b.swiglu(gate, up, silu, gated, t * hidden, hidden)
         down = prefix + "down"
-        b.project_batch(gated, prefix + "wd", down, hidden, width, seq)
+        b.project_batch(gated, prefix + "wd", down, hidden, width, seq, start)
         current = b.alloc(prefix + "output", seq * width)
-        for t in range(seq): b.vector("ADD", down, residual, current, t * width, t * width, t * width, width)
+        for t in range(start, seq): b.vector("ADD", down, residual, current, t * width, t * width, t * width, width)
     final = b.alloc("final_norm", seq * width)
-    for t in range(seq): b.vector("RMS_NORM", current, "gamma", final, t * width, 0, t * width, width)
-    b.constant("lm_head", [f32(rng.uniform(-math.sqrt(3 / width), math.sqrt(3 / width))) for _ in range(width * vocab)])
-    b.project_batch(final, "lm_head", "logits", width, vocab, seq)
-    b.alloc("next_probs", vocab)
-    b.vector("SOFTMAX", "logits", None, "next_probs", (seq - 1) * vocab, 0, 0, vocab)
+    for t in range(start, seq): b.vector("RMS_NORM", current, "final_gamma", final, t * width, 0, t * width, width)
+    b.project_batch(final, "lm_head", "logits", width, vocab, seq, start)
+    if output_softmax:
+        b.alloc("next_probs", vocab)
+        b.vector("SOFTMAX", "logits", None, "next_probs", (seq - 1) * vocab, 0, 0, vocab)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bf16", action="store_true", help="BF16 projections, FP32 accumulation; FP32 attention and LM head")
+    parser.add_argument("--tiled-projections", action="store_true", help="FP32 QKV runner: stream projection rows through the bounded 16 KiB bank")
+    parser.add_argument("--output", type=Path, help="New directory for the compiled model")
+    parser.add_argument("--layers", type=int, default=2)
+    parser.add_argument("--heads", type=int, default=4)
+    parser.add_argument("--width", type=int, default=32)
+    parser.add_argument("--hidden", type=int, default=64, help="SwiGLU intermediate width")
+    parser.add_argument("--vocab", type=int, default=32)
+    parser.add_argument("--tokens", type=int, nargs="+", default=[3, 7, 2, 11])
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--generate", type=int, help="Number of greedy output tokens (FP32 baseline)")
+    parser.add_argument("--weights-dir", type=Path, help="Directory of row-major little-endian FP32 parameter tensors")
+    args = parser.parse_args()
+    width, hidden, heads, depth, vocab = args.width, args.hidden, args.heads, args.layers, args.vocab
+    token_ids = args.tokens
+    seq = len(token_ids)
+    if args.generate is not None and (args.generate < 1 or args.bf16):
+        parser.error("--generate requires a positive count and FP32")
+    if min(width, hidden, heads, depth, vocab) <= 0:
+        parser.error("Model dimensions must be positive")
+    if width % heads or (width // heads) % 2:
+        parser.error("Width must divide evenly into heads with an even head dimension for RoPE")
+    if any(t < 0 or t >= vocab for t in token_ids):
+        parser.error("Token IDs must be within the vocabulary")
+    total_positions = seq + (args.generate or 1) - 1
+    if max(total_positions, width, hidden, vocab) > 2048:
+        parser.error("A vector operation would exceed the 2048-element limit")
+    projection_bytes = 2 if args.bf16 else 4
+    if args.tiled_projections and (args.bf16 or args.generate):
+        parser.error("--tiled-projections supports FP32 prefill only")
+    if args.tiled_projections and (max(3 * width, hidden, vocab, seq) > 1024 or seq * (width // heads) > 4096):
+        parser.error("Tiled models require 4 KiB Array scratch and attention matrices within 16 KiB")
+    if not args.tiled_projections and max(width * max(3 * width, hidden) * projection_bytes, width * vocab * 4) > 16384:
+        parser.error("A projection exceeds the 16 KiB weight bank; this compiler does not tile weights")
+    dim = width // heads
+    default = (width, hidden, heads, depth, vocab, token_ids, args.seed) == (32, 64, 4, 2, 32, [3, 7, 2, 11], 42)
+    if (not default or args.generate or args.weights_dir or args.tiled_projections) and args.output is None:
+        parser.error("Use --output for a custom model or generation bundle")
+    root = args.output or Path(__file__).resolve().parents[3] / ("model/full_transformer_2l_4h_32d_bf16" if args.bf16 else "model/full_transformer_2l_4h_32d")
+    root.mkdir(parents=True, exist_ok=args.output is None)
+    rng = random.Random(args.seed)
+    b = Builder(root, args.bf16, args.tiled_projections)
+    if args.tiled_projections:
+        (root / "tiled_projections.txt").write_text("16 KiB bank; 4 KiB input/output scratch; FP32 prefill\n")
+    def parameter(name, defaults):
+        values = defaults
+        if args.weights_dir:
+            raw = (args.weights_dir / f"{name}.bin").read_bytes()
+            if len(raw) != len(defaults) * 4:
+                raise ValueError(f"{name}: expected {len(defaults)} FP32 values")
+            values = struct.unpack(f"<{len(defaults)}f", raw)
+            if not all(math.isfinite(value) for value in values):
+                raise ValueError(f"{name}: nonfinite parameter")
+        b.constant(name, values)
+
+    parameter("embedding", [f32(rng.uniform(-1, 1)) for _ in range(vocab * width)])
+    for token in range(total_positions):
+        angles = [token / 10000 ** (2 * pair / dim) for pair in range(dim // 2)]
+        b.constant(f"rope{token}", [f32(value) for angle in angles for value in (math.cos(angle), math.sin(angle))])
+    for layer in range(depth):
+        prefix = f"l{layer}_"
+        parameter(prefix + "attn_gamma", [1.0] * width)
+        parameter(prefix + "ffn_gamma", [1.0] * width)
+        for suffix, rows, cols in (("wqkv", width, 3 * width), ("wo", width, width),
+                                   ("wg", width, hidden), ("wu", width, hidden), ("wd", hidden, width)):
+            scale = math.sqrt(3 / rows)
+            parameter(prefix + suffix, [f32(rng.uniform(-scale, scale)) for _ in range(rows * cols)])
+    parameter("final_gamma", [1.0] * width)
+    parameter("lm_head", [f32(rng.uniform(-math.sqrt(3 / width), math.sqrt(3 / width))) for _ in range(width * vocab)])
+    phase_ends = []
+    reference_tokens = []
+    for step in range(args.generate or 1):
+        start = 0 if step == 0 else len(token_ids) + step - 1
+        end = len(token_ids) + step
+        b.alloc("embedding_out", end * width)
+        if step == 0:
+            for position, token in enumerate(token_ids):
+                b.copy("embedding", "embedding_out", token * width, position * width, width)
+        else:
+            token = reference_tokens[-1]
+            source = f"decode_input_{step}"
+            b.constant(source, b.data["embedding"][token * width:(token + 1) * width])
+            b.runtime_inputs.add(source)
+            b.copy(source, "embedding_out", 0, start * width, width)
+        emit_layers(b, start, end, width, hidden, heads, depth, vocab)
+        logits = b.data["logits"][(end - 1) * vocab:end * vocab]
+        reference_tokens.append(max(range(vocab), key=logits.__getitem__))
+        phase_ends.append(len(b.instructions))
     for name in b.outputs: save(root / f"expected_{name}.bin", b.data[name])
     for filename, values in (("tensors.txt", b.constants), ("outputs.txt", b.outputs)):
         (root / filename).write_text("\n".join(f"{name} {length}" for name, length in values.items()) + "\n", encoding="ascii")
     (root / "graph.txt").write_text("\n".join(b.graph) + "\n", encoding="ascii")
-    (root / "instructions.txt").write_text("# Complete 2-layer causal decoder forward pass.\n" + "\n".join(b.instructions) + "\n", encoding="ascii")
-    baseline, bank = [], None
-    for line in b.instructions:
-        parts = line.split()
-        if parts[0] == "ARRAY" and parts[1] in ("LOAD", "LOAD_BF16"):
-            bank = parts[4:]
-        elif parts[0] == "ARRAY" and parts[-1] == "REUSE":
-            baseline.append(" ".join(parts[:-1] + bank))
-        else:
-            baseline.append(line)
+    (root / "instructions.txt").write_text(f"# Complete {depth}-layer causal decoder forward pass.\n" + "\n".join(b.instructions) + "\n", encoding="ascii")
+    baseline, begin = [], 0
+    for step, end in enumerate(phase_ends):
+        phase, bank = [], None
+        for line in b.instructions[begin:end]:
+            parts = line.split()
+            if parts[0] == "ARRAY" and parts[1] in ("LOAD", "LOAD_BF16"):
+                bank = parts[4:]
+            elif parts[0] == "ARRAY" and parts[-1] == "REUSE":
+                phase.append(" ".join(parts[:-1] + bank))
+            else:
+                phase.append(line)
+        baseline.extend(phase)
+        if args.generate:
+            (root / f"baseline_phase_{step}.txt").write_text("\n".join(phase) + "\n", encoding="ascii")
+        begin = end
+    if args.generate:
+        (root / "generation.txt").write_text(f"{args.generate}\n", encoding="ascii")
     (root / "baseline.txt").write_text("\n".join(baseline) + "\n", encoding="ascii")
     fused = list(b.instructions)
     for start, end, replacement in reversed(b.fusions):
@@ -245,11 +338,16 @@ def main():
     (root / "fused.txt").write_text("\n".join(fused) + "\n", encoding="ascii")
     (root / "fused_elided.txt").write_text("\n".join(sorted(b.elided)) + "\n", encoding="ascii")
     config = dict(layers=depth, heads=heads, width=width, hidden=hidden, vocab=vocab, tokens=token_ids,
-                  seed=42, dtype="float32", rms_epsilon=1e-5, rope="adjacent pairs",
+                  tiled_projections=args.tiled_projections,
+                  parameter_count=depth * (4 * width * width + 3 * width * hidden + 2 * width) + 2 * width * vocab + width,
+                  seed=args.seed, dtype="float32", rms_epsilon=1e-5, rope="adjacent pairs",
                   resident_bank_elements=4096, resident_bank_bytes=16384, mixed_bf16=args.bf16,
                   bf16_projections="QKV, attention output, FFN gate/up/down" if args.bf16 else "none",
-                  trained=False, instructions=len(b.instructions),
+                  weight_source="external_fp32" if args.weights_dir else "synthetic",
+                  trained=None if args.weights_dir else False, instructions=len(b.instructions),
                   graph_operations=len(b.graph), checked_tensors=len(b.outputs))
+    if args.generate:
+        config.update(generated_token_count=args.generate, reference_generated_tokens=reference_tokens)
     config.update(fused_instructions=len(fused), silu_mul_fusions=len(b.fusions),
                   fused_checked_tensors=len(b.outputs) - len(b.elided))
     (root / "model.json").write_text(json.dumps(config, indent=2) + "\n", encoding="ascii")

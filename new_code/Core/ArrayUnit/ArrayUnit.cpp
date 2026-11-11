@@ -124,8 +124,6 @@ template <typename T>
 LLM_SIM_DATA::Data_t<T> ArrayUnit<T>::execute_bounded(
     const LLM_SIM_INST::ArrayInstPtr_t& inst, const LLM_SIM_DATA::Data_t<T>& input) {
     using Mode = LLM_SIM_INST::ArrayInst_t;
-    if (inst->mode != Mode::IS && inst->mode != Mode::OS)
-        throw std::runtime_error("ArrayUnit: bounded MLP supports IS/OS projections only");
     if (inst->bf16)
         throw std::runtime_error("ArrayUnit: bounded MLP currently supports FP32 only");
     const size_t rows = inst->row, cols = inst->col;
@@ -134,6 +132,30 @@ LLM_SIM_DATA::Data_t<T> ArrayUnit<T>::execute_bounded(
     if (!original || !original->addr_ptr || !original->is_read || original->bf16 ||
         original->addr_ptr->size_bytes != total_bytes)
         throw std::runtime_error("ArrayUnit: invalid bounded weight request");
+    // Attention uses its original QK/SV layout. It must fit the same physical
+    // bank; only IS/OS projections use row tiling below.
+    if (inst->mode == Mode::QK || inst->mode == Mode::SV) {
+        if (total_bytes > LLM_SIM_ARRAY::RESIDENT_WEIGHT_BYTES)
+            throw std::runtime_error("ArrayUnit: attention matrix exceeds 16 KiB bank");
+        dram_req_out.write(original);
+        while (weight_buf_in.num_available() == 0) wait();
+        auto packet = weight_buf_in.read();
+        if (!packet || packet->value.size() != rows * cols || !packet->packed_bf16.empty())
+            throw std::runtime_error("ArrayUnit: bounded attention read has incorrect size");
+        weight_buffer.value = std::move(packet->value);
+        weight_buffer.packed_bf16.clear();
+        ++weight_read_requests_;
+        weight_read_bytes_ += total_bytes;
+        peak_weight_bank_bytes_ = std::max(peak_weight_bank_bytes_, total_bytes);
+        const size_t fill = LLM_SIM_ARRAY::WEIGHT_BUF_OVERHEAD +
+            (total_bytes + LLM_SIM_ARRAY::RESIDENT_WRITE_BYTES_PER_CYCLE - 1) /
+                LLM_SIM_ARRAY::RESIDENT_WRITE_BYTES_PER_CYCLE;
+        wait(static_cast<int>(fill));
+        weight_bank_fill_cycles_ += fill;
+        return execute_lanes(inst, input, weight_buffer);
+    }
+    if (inst->mode != Mode::IS && inst->mode != Mode::OS)
+        throw std::runtime_error("ArrayUnit: unsupported bounded compute mode");
     const size_t tile_rows = LLM_SIM_ARRAY::RESIDENT_WEIGHT_BYTES / (cols * sizeof(T));
     if (tile_rows == 0)
         throw std::runtime_error("ArrayUnit: one weight row exceeds 16 KiB bank");

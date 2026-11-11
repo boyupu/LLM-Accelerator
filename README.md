@@ -23,7 +23,34 @@ read/write bandwidth budget across all cores. In
 `--backend both`, `--cores` independently selects accelerator cores. See
 [CPU runner usage](tools/gem5_cpu/README.md) for commands and measurement scope.
 
-## Build and Run MLP Examples
+## Unified MLP / Transformer launcher
+
+Run `python run.py` at the repository root to select a model family, backend,
+core count and execution mode. On Windows the launcher forwards execution to
+Ubuntu-24.04 WSL; on Linux use `python3`. Both workloads share `new_code/Core`,
+`new_code/DRAM_sim` and the same CMake build in `new_code/build`.
+
+```bash
+python3 run.py --workload mlp --model mlp_16_32_8 --batch-size 1 --backend accelerator --cores 4 --alpa off
+python3 run.py --workload transformer --model transformer_prefill_4l_4h --backend accelerator --cores 4 --mode qkv --qkv-block 3
+python3 run.py --workload transformer --model transformer_qkv_4l_4h_256d --backend accelerator --compare-cores
+```
+
+Transformer `qkv` mode splits one block's Q/K/V projections by attention head
+across 1, 2 or 4 active cores. Direct DMA writes are the default; add
+`--qkv-transfer legacy` to compare the original gather path. Results are saved
+in a fresh `.runs/<model>/qkv_*/plan/` directory. The existing `baseline`,
+`resident`, `fused` and block-placement modes remain available. See
+[QKV guide](QKV_GUIDE.md) for the supported shapes and measurement scope.
+
+The larger QKV preset has 4 layers, width 256, FFN width 512, 4 heads,
+8 prompt tokens and 2,754,816 synthetic parameters. It streams projection
+weights through the existing 16 KiB bank, enforces 4 KiB Array scratch limits,
+and shares one 25.6 GB/s DRAM budget. `--compare-cores` measures the same model
+with 1, 2 and 4 active QKV cores and saves a comparison JSON. Only the selected
+block's QKV projection is parallelized; all other operations remain serial.
+
+## Build MLP examples directly
 
 The active SystemC simulator is in `new_code`. On Ubuntu / WSL, install a
 C++17 compiler, CMake, Make, SystemC development headers, and Python 3:

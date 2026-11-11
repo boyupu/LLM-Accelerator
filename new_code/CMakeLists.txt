@@ -119,6 +119,10 @@ set_target_properties(run_full_transformer PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 # === Print configuration summary ===
+add_executable(run_qkv examples/transformer/run_qkv.cpp)
+target_link_libraries(run_qkv PRIVATE core_lib Threads::Threads)
+set_target_properties(run_qkv PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
 message(STATUS "===============================================")
 message(STATUS "Configuration Summary:")
 message(STATUS "  Build type: ${CMAKE_BUILD_TYPE}")
