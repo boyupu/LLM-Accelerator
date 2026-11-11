@@ -17,7 +17,7 @@ from generate import generate
 
 
 def compile_model(model_path, folder, strategy="auto", layer_strategies=None, plan_path=None, cost_path=None,
-                  profile_path=None, transport="unicast", topology="2x2"):
+                  profile_path=None, transport="broadcast", topology="2x2"):
     model_path = Path(model_path).resolve()
     if model_path.is_dir():
         model_path /= "model.json"
@@ -75,7 +75,7 @@ def main():
     options.add_argument("--plan", type=Path, help="JSON with layers containing strategy and cores")
     parser.add_argument("--cost-model", type=Path, help="JSON overrides for analytical cost and capacity parameters")
     parser.add_argument("--profile-costs", type=Path, help="Complete measured per-layer and reshard cost table")
-    parser.add_argument("--transport", choices=("unicast", "broadcast"), default="unicast",
+    parser.add_argument("--transport", choices=("unicast", "broadcast"), default="broadcast",
                         help="Use one NoC multicast packet for complete-vector fan-out boundaries")
     parser.add_argument("--topology", choices=("1x4", "2x2"), default="2x2",
                         help="Physical mesh placement written into generated NoC instructions (default: 2x2)")
