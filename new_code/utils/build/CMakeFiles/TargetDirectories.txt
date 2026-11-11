@@ -1,4 +1,0 @@
-/home/nidhogg/CBI/new_code/utils/build/CMakeFiles/test_fifo.dir
-/home/nidhogg/CBI/new_code/utils/build/CMakeFiles/test_buffer.dir
-/home/nidhogg/CBI/new_code/utils/build/CMakeFiles/edit_cache.dir
-/home/nidhogg/CBI/new_code/utils/build/CMakeFiles/rebuild_cache.dir

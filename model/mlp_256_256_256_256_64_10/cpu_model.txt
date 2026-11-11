@@ -1,0 +1,5 @@
+256 256 silu weight1.bin bias1.bin
+256 256 silu weight2.bin bias2.bin
+256 256 silu weight3.bin bias3.bin
+256 64 silu weight4.bin bias4.bin
+64 10 none weight5.bin bias5.bin

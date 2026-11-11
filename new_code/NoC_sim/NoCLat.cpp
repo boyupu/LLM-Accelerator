@@ -16,21 +16,15 @@ uint64_t NoCLat::hop_svc_cycle(const int& flit_size) const {
 }
 
 
-uint64_t NoCLat::port_finish_time(const LLM_SIM_NOC::OutQ_t& queue) const {
-    auto ready_time = static_cast<uint64_t>(sc_time_stamp().to_double());
-    auto queue_copy = queue;  // Create a copy to iterate
-    while(!queue_copy.empty()) {
-        auto entry = queue_copy.front();
-        queue_copy.pop();
-        auto remaining = entry.remaining;
-        if(remaining > 0)
-            continue;
-        else {
-            auto start_time = std::max(ready_time, entry.ready_at);
-            ready_time = start_time + remaining;
-        }
+uint64_t NoCLat::port_finish_time(const LLM_SIM_NOC::OutQ_t& queue, uint64_t now_cycle) const {
+    uint64_t finish = now_cycle;
+    auto entries = queue;
+    while (!entries.empty()) {
+        const auto& entry = entries.front();
+        finish = std::max(finish, entry.ready_at + entry.remaining);
+        entries.pop();
     }
-    return ready_time;
+    return finish;
 }
 
 // dist calculations

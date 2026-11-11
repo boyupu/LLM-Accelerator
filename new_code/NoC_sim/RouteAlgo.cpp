@@ -36,29 +36,29 @@ std::pair<LLM_SIM_NOC::PathUnion_t, LLM_SIM_NOC::AllPath_t> RouteAlgo::xy_route(
         while(src_coor.first != dst_coor.first) {
             if(src_coor.first < dst_coor.first) {
                 // move east
+                unicast_path.push_back({curr_id, LLM_SIM_NOC::DIR::E});
                 src_coor.first += 1;
                 curr_id = coord2id(src_coor);
-                unicast_path.push_back({curr_id, LLM_SIM_NOC::DIR::E});
             }
             else {
                 // move west
+                unicast_path.push_back({curr_id, LLM_SIM_NOC::DIR::W});
                 src_coor.first -= 1;
                 curr_id = coord2id(src_coor);
-                unicast_path.push_back({curr_id, LLM_SIM_NOC::DIR::W});
             }
         }
         while(src_coor.second != dst_coor.second) {
             if(src_coor.second < dst_coor.second) {
                 // move south
+                unicast_path.push_back({curr_id, LLM_SIM_NOC::DIR::S});
                 src_coor.second += 1;
                 curr_id = coord2id(src_coor);
-                unicast_path.push_back({curr_id, LLM_SIM_NOC::DIR::S});
             }
             else {
                 // move north
+                unicast_path.push_back({curr_id, LLM_SIM_NOC::DIR::N});
                 src_coor.second -= 1;
                 curr_id = coord2id(src_coor);
-                unicast_path.push_back({curr_id, LLM_SIM_NOC::DIR::N});
             }
         }
         if(all_unicast_paths.find(dst_id) == all_unicast_paths.end()) {

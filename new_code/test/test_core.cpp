@@ -133,7 +133,7 @@ static std::string encodeInst(const BaseInstPtr_t& inst) {
         }
         case InstType_t::VECTOR: {
             auto v = std::dynamic_pointer_cast<VectorInst_t>(inst);
-            static const char* modes[] = {"IDLE","RMS","ROPE","SOFTMAX","SILU","ADD","MUL"};
+            static const char* modes[] = {"IDLE","RMS","ROPE","SOFTMAX","SILU","ADD","MUL","SILU_MUL"};
             o << "VECTOR " << modes[static_cast<int>(v->mode)] << " " << v->dim;
             break;
         }

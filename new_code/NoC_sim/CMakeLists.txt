@@ -45,6 +45,7 @@ target_include_directories(router_lib PUBLIC
     ${SYSTEMC_INCLUDE_DIR}
 )
 target_link_libraries(router_lib ${SYSTEMC_LIBRARY})
+target_compile_definitions(router_lib PUBLIC SC_INCLUDE_DYNAMIC_PROCESSES)
 
 # Note: Tests are now in the main test/ directory
 # and are built by the main CMakeLists.txt

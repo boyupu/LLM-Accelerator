@@ -1,0 +1,3 @@
+513 257 silu weight1.bin bias1.bin
+257 129 silu weight2.bin bias2.bin
+129 20 none weight3.bin bias3.bin

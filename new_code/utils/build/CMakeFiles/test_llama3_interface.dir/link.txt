@@ -1,1 +1,0 @@
-/usr/bin/c++ CMakeFiles/test_llama3_interface.dir/test_llama3_interface.cpp.o CMakeFiles/test_llama3_interface.dir/tokenizer.cpp.o -o test_llama3_interface   -L/home/nidhogg/systemc/lib-linux64  -L/home/nidhogg/systemc/lib  -Wl,-rpath,/home/nidhogg/systemc/lib-linux64:/home/nidhogg/systemc/lib 

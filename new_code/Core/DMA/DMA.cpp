@@ -1,8 +1,9 @@
 #include "Core/DMA/DMA.h"
+#include "Core/ArrayUnit/array_params.h"
 
 template <typename T>
-DMA<T>::DMA(sc_module_name name)
-    : sc_module(name), sem(LLM_SIM_DMA::NUM_MAX_CHANNEL)
+DMA<T>::DMA(sc_module_name name, bool bounded_mlp)
+    : sc_module(name), bounded_mlp_(bounded_mlp), sem(LLM_SIM_DMA::NUM_MAX_CHANNEL)
 {
     // in_bufs: ARRAY::OUT + VECTOR::OUT
     in_bufs.init(LLM_SIM_DMA::ARRAY_NUM  * LLM_SIM_DMA::ARRAY_OUT_BUF_NUM
@@ -199,6 +200,7 @@ void DMA<T>::run() {
         if (!inst_in.empty() && sem.trywait() == 0) {
             LLM_SIM_INST::DMAInstPtr_t inst;
             inst_in.nb_read(inst);
+            validate_scratch_transfer(inst);
             int cid           = next_channel_id();
             ChanState st      = state_from_inst(inst);
             channel_map[cid]  = {inst, st, nullptr};
@@ -215,6 +217,24 @@ void DMA<T>::run() {
             }
             sync_busy();
         }
+    }
+}
+
+// Reject oversized Array transfers before staging data or resizing a buffer.
+// Vector and DMA-internal buffers retain their separate existing models.
+template <typename T>
+void DMA<T>::validate_scratch_transfer(const LLM_SIM_INST::DMAInstPtr_t& inst) const {
+    if (!bounded_mlp_) return;
+    if (!inst || !inst->src_ptr || !inst->dst_ptr)
+        throw std::runtime_error("DMA: invalid bounded transfer");
+    for (const auto& address : {inst->src_ptr, inst->dst_ptr}) {
+        if (address->getModuleType() != LLM_SIM_BUF::ModuleType_t::ARRAY) continue;
+        const auto array = std::dynamic_pointer_cast<LLM_SIM_BUF::ArrayAddr_t>(address);
+        const size_t bytes = array->getBufType() == LLM_SIM_BUF::ArrayAddr_t::ArrayBufType_t::OUT
+            ? LLM_SIM_ARRAY::MLP_OUTPUT_SCRATCH_BYTES : LLM_SIM_ARRAY::MLP_INPUT_SCRATCH_BYTES;
+        const size_t capacity = bytes / sizeof(T);
+        if (inst->length > capacity || inst->index > capacity - inst->length)
+            throw std::runtime_error("DMA: Array transfer exceeds 4 KiB MLP scratch capacity");
     }
 }
 

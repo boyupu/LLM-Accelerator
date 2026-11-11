@@ -20,6 +20,8 @@
 template <typename T>
 class Router : public sc_module {
     public:
+        SC_HAS_PROCESS(Router);
+
         // Constructor
         Router(sc_module_name name, int id);
         // IO PORTS

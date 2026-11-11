@@ -11,7 +11,7 @@ std::pair<std::vector<T>, uint64_t> VectorOp<T>::execute(const LLM_SIM_INST::Vec
     std::cout << "Executing vector operation with mode = " << inst.mode << " and dim = " << inst.dim << std::endl; // Debug print
     switch (inst.mode) {
         case LLM_SIM_INST::VectorInst_t::VectorMode_t::RMS:
-            return execute_rms(input, weight, out_buffer, inst.dim);
+            return execute_rms(input, weight, out_buffer, inst.dim, inst.standard_rms);
         case LLM_SIM_INST::VectorInst_t::VectorMode_t::ROPE:
             return execute_rope(input, weight, out_buffer, inst.dim);
         case LLM_SIM_INST::VectorInst_t::VectorMode_t::SOFTMAX:
@@ -22,6 +22,13 @@ std::pair<std::vector<T>, uint64_t> VectorOp<T>::execute(const LLM_SIM_INST::Vec
             return execute_add(input, weight, out_buffer, inst.dim);
         case LLM_SIM_INST::VectorInst_t::VectorMode_t::MUL:
             return execute_mul(input, weight, out_buffer, inst.dim);
+        case LLM_SIM_INST::VectorInst_t::VectorMode_t::SILU_MUL: {
+            if (inst.dim <= 0 || inst.dim > VEC_SIZE || input.size() < static_cast<size_t>(inst.dim)
+                || weight.size() < static_cast<size_t>(inst.dim) || out_buffer.size() < static_cast<size_t>(inst.dim))
+                throw std::invalid_argument("Invalid SILU_MUL operands");
+            auto activated = execute_silu(input, out_buffer, inst.dim).first;
+            return {execute_mul(activated, weight, out_buffer, inst.dim).first, silu_mul_cycles(inst.dim)};
+        }
         case LLM_SIM_INST::VectorInst_t::VectorMode_t::IDLE:
             return {input, 0}; // No operation, zero latency
         default:
@@ -32,7 +39,7 @@ std::pair<std::vector<T>, uint64_t> VectorOp<T>::execute(const LLM_SIM_INST::Vec
 
 // THIS FUNCTION GOT SOME RPOBLEMS
 template <typename T>
-std::pair<std::vector<T>, uint64_t> VectorOp<T>::execute_rms(const std::vector<T>& input, const std::vector<T>& weight, const std::vector<T>& out_buffer, const int dim) {
+std::pair<std::vector<T>, uint64_t> VectorOp<T>::execute_rms(const std::vector<T>& input, const std::vector<T>& weight, const std::vector<T>& out_buffer, const int dim, bool standard_rms) {
     // --- RMS implementation ---
     using std::sqrt; // Argument-Dependent Lookup (preventing other sqrt functions)
     assert(dim > 0 && dim <= input.size() && dim <= weight.size());
@@ -42,16 +49,17 @@ std::pair<std::vector<T>, uint64_t> VectorOp<T>::execute_rms(const std::vector<T
         sum_sq += static_cast<float>(input[i]) * static_cast<float>(input[i]);
     }
     float rms = sqrt(sum_sq / dim);
-    if (rms == 0.0) {
+    if (!standard_rms && rms == 0.0) {
         rms = 1.0; // Avoid division by zero
         std::cout << "[WARNING] RMS is zero, it is set to 1.0 to avoid division by zero." << std::endl;
     }
     float eps = 1e-5;
+    const float denominator = standard_rms ? sqrt(sum_sq / dim + eps) : rms + eps;
     std::vector<T> output = out_buffer;
     for (size_t i = 0; i < dim; ++i) {
         float in_val = static_cast<float>(input[i]);
         float w_val = static_cast<float>(weight[i]);
-        float out_float = (in_val * w_val) / (rms + eps);
+        float out_float = (in_val * w_val) / denominator;
         output[i] = T(out_float);
     }
 

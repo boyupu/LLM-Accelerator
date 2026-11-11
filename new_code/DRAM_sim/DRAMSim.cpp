@@ -1,14 +1,17 @@
 #include "DRAM_sim/DRAMSim.h"
+#include <cmath>
 
 // ---------------------------------------------------------------------------
 // Constructor
 // ---------------------------------------------------------------------------
 template <typename T>
-DRAMSim<T>::DRAMSim(sc_module_name name, DataManager<T>* data_manager, const int num_src)
+DRAMSim<T>::DRAMSim(sc_module_name name, DataManager<T>* data_manager, const int num_src,
+                    LLM_SIM_DRAM::TimingConfig timing)
     : sc_module(name)
     , NUM_SRC_(num_src)
     , data_manager_(data_manager)
     , cycle_count_(0)
+    , timing_(timing)
 {
     // initialise port vectors
     req_port  .init(NUM_SRC_);
@@ -84,7 +87,20 @@ void DRAMSim<T>::insert_sorted(std::deque<PendingReq>& q, const PendingReq& pr) 
 // ---------------------------------------------------------------------------
 template <typename T>
 uint64_t DRAMSim<T>::get_dram_latency() const {
-    return 5;
+    return timing_.comparable_memory ? timing_.base_cycles : 5;
+}
+
+template <typename T>
+void DRAMSim<T>::wait_memory(size_t bytes, bool read) {
+    for (uint64_t c = 0; c < get_dram_latency(); ++c)
+        wait(clk.posedge_event());
+    const uint64_t transfer = timing_.shared_bandwidth
+        ? timing_.shared_bandwidth->reserve(bytes, read)
+        : timing_.comparable_memory
+            ? static_cast<uint64_t>(std::ceil(bytes / timing_.bytes_per_cycle))
+            : bytes / (static_cast<uint64_t>(LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH) * sizeof(T));
+    for (uint64_t c = 0; c < transfer; ++c)
+        wait(clk.posedge_event());
 }
 
 // ---------------------------------------------------------------------------
@@ -158,19 +174,17 @@ void DRAMSim<T>::write_processor_thread() {
 template <typename T>
 void DRAMSim<T>::do_read(const PendingReq& pr) {
     // 1. Read all data from backing store at once
-    std::vector<T> data = data_manager_->read_data(pr.req->addr_ptr);
+    auto data_ptr = std::make_shared<LLM_SIM_DATA::Data_t<T>>();
+    if (pr.req->bf16) data_ptr->packed_bf16 = data_manager_->read_bf16(pr.req->addr_ptr);
+    else data_ptr->value = data_manager_->read_data(pr.req->addr_ptr);
 
     // 2. Model DRAM access latency: base + transfer time
-    const uint64_t latency = get_dram_latency()
-                           + static_cast<uint64_t>(data.size())
-                             / static_cast<uint64_t>(LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH);
-    for (uint64_t c = 0; c < latency; ++c)
-        wait(clk.posedge_event());
+    const size_t bytes = pr.req->bf16 ? data_ptr->packed_bf16.size() * sizeof(uint16_t)
+                                      : data_ptr->value.size() * sizeof(T);
+    wait_memory(bytes, true);
 
     // 3. Send all data as a single packet via non-blocking write
-    auto data_ptr = std::make_shared<LLM_SIM_DATA::Data_t<T>>();
     data_ptr->id    = pr.req->tid;
-    data_ptr->value = std::move(data);
     while (!read_port[pr.src_id].nb_write(data_ptr))
         wait(clk.posedge_event());
 
@@ -191,11 +205,8 @@ void DRAMSim<T>::do_write(const PendingReq& pr) {
         wait(clk.posedge_event());
 
     // 2. Model DRAM write latency: base + transfer time
-    const uint64_t latency = get_dram_latency()
-                           + static_cast<uint64_t>(data_ptr->value.size())
-                             / static_cast<uint64_t>(LLM_SIM_DRAM::DRAM_BUS_BANDWIDTH);
-    for (uint64_t c = 0; c < latency; ++c)
-        wait(clk.posedge_event());
+    const size_t bytes = data_ptr->value.size() * sizeof(T);
+    wait_memory(bytes, false);
 
     // 3. Write all data to backing store at once
     data_manager_->write_data(pr.req->addr_ptr, data_ptr->value);
