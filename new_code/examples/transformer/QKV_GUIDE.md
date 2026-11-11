@@ -6,7 +6,7 @@
 
 程式會自動產生四層、四 heads、寬度 16、三個 token 的 FP32 模型，建置 SystemC，依序驗證 Block 3 的 1／2／4 核 QKV。每次建立新的 `.runs/qkv_日期時間/`，不覆寫舊結果。
 
-QKV 現在使用主專案 `new_code/` 的 Core、MainCtrl、ArrayUnit、DMA 與共享 DRAM，建置產物在 `new_code/build/bin/run_qkv`。舊入口 `./qkv_accelerator/run_qkv.ps1` 會轉呼叫根目錄入口。
+QKV 使用主專案 `new_code/` 的 Core、MainCtrl、ArrayUnit、DMA 與共享 DRAM，建置產物在 `new_code/build/bin/run_qkv`。
 
 也能從模型中控執行單一配置。`--qkv-block` 是從 0 起算的 block 編號，`--cores` 是參與 QKV 的核心數，實體平台固定四核。以下將四層模型的 Block 3 QKV 切給兩核，並完整執行其餘模型：
 
