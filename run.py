@@ -248,7 +248,12 @@ def build(target):
 
 
 def accelerator(family, model, cores, mode, partition="legacy", layer_strategies=None, partition_plan=None,
-                alpa_profile=False, block_split=None):
+                alpa_profile=False, block_split=None, qkv_block=None):
+    if qkv_block is not None:
+        folder = RUNS / model.name / f"qkv_block{qkv_block}_{time.time_ns()}"
+        run([sys.executable, ROOT / "new_code" / "examples" / "transformer" / "qkv_experiment.py",
+             "--model", model, "--output", folder, "--block", qkv_block, "--cores", cores])
+        return folder / f"core{cores}" / "qkv_comparison.json"
     already_built = False
     if family == "mlp" and cores == 4:
         if not (model / "model.json").is_file():
@@ -368,6 +373,9 @@ def show_summary(cpu_report, accelerator_report, period_ps):
         if accelerator_data.get("stages"):
             print("Transformer blocks：" + " → ".join(
                 f"Core {stage['core']}：{stage['blocks']} blocks" for stage in accelerator_data["stages"]))
+        if "qkv_cores" in accelerator_data:
+            print(f"Block {accelerator_data['block']} QKV：{accelerator_data['qkv_cores']} 核分工；"
+                  "其他運算由 Core 0 執行，DMA 經 DRAM 拼回完整 QKV。")
         if accelerator_data.get("strategies"):
             print("切分計畫：" + " → ".join(accelerator_data["strategies"]))
             plan_path = accelerator_report.parent / "partition_plan.json"
@@ -433,6 +441,8 @@ def main():
     partition_options.add_argument("--partition-plan", help="4-core MLP: JSON plan with per-layer strategy and core count")
     parser.add_argument("--mode", choices=("baseline", "resident", "fused", "bf16", "replacement"))
     parser.add_argument("--block-split", help="Transformer prefill: consecutive block counts per core, e.g. 3,3")
+    parser.add_argument("--qkv-block", type=int,
+                        help="FP32 prefill: split this block's QKV by heads across --cores 1/2/4 (zero-based)")
     parser.add_argument("--cpu", choices=("o3", "minor"), default="o3")
     parser.add_argument("--cpu-platform", choices=("desktop-haswell", "legacy"), default="desktop-haswell",
                         help="CPU 平台：預設 Haswell 桌機參考配置；legacy 保留原同時脈基準")
@@ -502,6 +512,18 @@ def main():
             raise RuntimeError("此加速器模型只支援單核")
     mode = args.mode
     block_split = None
+    if args.qkv_block is not None:
+        if (family != "full_transformer" or backend == "cpu" or generation or lab03
+                or is_bf16_transformer(model)):
+            raise RuntimeError("--qkv-block 只適用於具有 model.json 的 FP32 Transformer prefill")
+        config = json.loads((model / "model.json").read_text())
+        if not 0 <= args.qkv_block < config["layers"]:
+            raise RuntimeError("--qkv-block 超出模型 block 範圍（從 0 起算）")
+        if args.block_split is not None:
+            raise RuntimeError("--qkv-block 與 --block-split 不可同時指定")
+        if mode not in (None, "baseline"):
+            raise RuntimeError("--qkv-block 需要 baseline 模式")
+        mode = "baseline"
     if args.block_split is not None:
         if family != "full_transformer" or backend == "cpu" or generation or is_bf16_transformer(model):
             raise RuntimeError("--block-split 只適用於 FP32 Transformer 加速器 prefill")
@@ -535,6 +557,8 @@ def main():
         raise RuntimeError("此模型沒有 --mode 選項")
 
     period_ps = clock_period_ps()
+    if args.qkv_block is not None and period_ps != 1000:
+        raise RuntimeError("QKV 實驗目前固定 1 ns clock，請設回 1000 ps")
     if backend != "cpu" and family != "full_transformer" and period_ps != 1000:
         raise RuntimeError("這些加速器範例目前固定 1 ns clock；請設回 1000 ps 才能同時脈比較")
     print(f"\n模型：{model.name}")
@@ -545,7 +569,9 @@ def main():
         print(f"CPU：gem5 {args.cpu}，{cpu_cores} core / {cpu_cores} thread，"
               f"{args.cpu_platform}，{cpu_ghz:g} GHz")
     if backend in ("accelerator", "both"):
-        detail = ("；依序執行 block stages，透過 DRAM 交接" if block_split else
+        detail = (f"；固定四個實體 core，Block {args.qkv_block} QKV 由 {cores} 核分工"
+                  if args.qkv_block is not None else
+                  "；依序執行 block stages，透過 DRAM 交接" if block_split else
                   " + NoC" if family == "mlp" and cores == 4 else
                   "；只使用 Core 0，未切分" if family == "full_transformer" and cores > 1 else "")
         print(f"加速器：{cores} core，{1e3 / period_ps:g} GHz" + detail)
@@ -562,7 +588,7 @@ def main():
                      args.cpu_platform, args.cpu_clock_mode) if backend in ("cpu", "both") else None
     accelerator_report = accelerator(family, model, cores, mode, partition,
                                      args.layer_strategies, args.partition_plan,
-                                     alpa_profile, block_split) if backend in ("accelerator", "both") else None
+                                     alpa_profile, block_split, args.qkv_block) if backend in ("accelerator", "both") else None
     show_summary(cpu_report, accelerator_report, period_ps)
 
 

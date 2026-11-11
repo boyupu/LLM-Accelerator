@@ -82,12 +82,14 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--output', type=Path, required=True, help='New experiment directory')
     p.add_argument('--block', type=int, default=3)
+    p.add_argument('--model', type=Path, help='Existing FP32 prefill model; omit to generate the lesson preset')
+    p.add_argument('--cores', type=int, choices=(1, 2, 4), help='Run one configuration; omit to compare 1/2/4 cores')
     args = p.parse_args()
     root = Path(__file__).resolve().parents[3]
     output = args.output.resolve()
     if output.exists():
         p.error('Output exists; choose a new directory to preserve earlier results')
-    if not 0 <= args.block < 4:
+    if args.model is None and not 0 <= args.block < 4:
         p.error('This preset has blocks 0 through 3')
     output.mkdir(parents=True)
     def run(command, log):
@@ -95,15 +97,17 @@ def main():
             result = subprocess.run(list(map(str, command)), stdout=stream, stderr=subprocess.STDOUT)
         if result.returncode:
             raise RuntimeError(f'Command failed; see {output / log}')
-    model = output / 'model'
-    run([sys.executable, Path(__file__).with_name('generate_full.py'), '--output', model,
-         '--layers', 4, '--heads', 4, '--width', 16, '--hidden', 24, '--vocab', 20,
-         '--tokens', 3, 7, 3], 'generate.log')
+    model = args.model.resolve() if args.model else output / 'model'
+    if args.model is None:
+        run([sys.executable, Path(__file__).with_name('generate_full.py'), '--output', model,
+             '--layers', 4, '--heads', 4, '--width', 16, '--hidden', 24, '--vocab', 20,
+             '--tokens', 3, 7, 3], 'generate.log')
     build = root / 'new_code' / 'build'
     run(['cmake', '-S', root / 'new_code', '-B', build], 'configure.log')
     run(['cmake', '--build', build, '--target', 'run_qkv', '-j', 4], 'build.log')
     reports = []
-    for count in (1, 2, 4):
+    counts = (args.cores,) if args.cores else (1, 2, 4)
+    for count in counts:
         folder = output / f'core{count}'
         compile_plan(model, folder, args.block, count)
         run([build / 'bin' / 'run_qkv', folder], f'core{count}.log')
@@ -112,8 +116,9 @@ def main():
             raise RuntimeError(f'{count}-core verification failed')
         reports.append(report)
         print(f"{count} core PASS: total {report['modeled_ns']:.0f} ns", flush=True)
-    for report in reports:
-        report['full_model_speedup'] = reports[0]['modeled_ns'] / report['modeled_ns']
+    if counts[0] == 1:
+        for report in reports:
+            report['full_model_speedup'] = reports[0]['modeled_ns'] / report['modeled_ns']
     (output / 'summary.json').write_text(json.dumps(reports, indent=2) + '\n')
     print(f'Results: {output / "summary.json"}')
 
