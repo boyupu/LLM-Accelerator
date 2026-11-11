@@ -33,6 +33,18 @@ def remap_instruction(line, mapping):
     return " ".join(words)
 
 
+def remap_directory(directory, topology):
+    """Rewrite generated plan programs in-place from logical to mesh node IDs."""
+    mapping = TOPOLOGIES[topology]
+    for program in directory.glob("plan_p*_c*.txt"):
+        original = program.read_text(encoding="ascii").splitlines()
+        program.write_text("\n".join(remap_instruction(line, mapping) for line in original) + "\n",
+                           encoding="ascii")
+    (directory / "topology_experiment.txt").write_text(
+        f"topology={topology}\nlogical_to_mesh_nodes={','.join(map(str, mapping))}\n",
+        encoding="ascii")
+
+
 def prepare(source, output, topology):
     source = source.resolve()
     output = output.resolve()
@@ -41,21 +53,15 @@ def prepare(source, output, topology):
     if output.exists():
         raise ValueError(f"output already exists: {output}")
     shutil.copytree(source, output)
-    mapping = TOPOLOGIES[topology]
-    for program in output.glob("plan_p*_c*.txt"):
-        original = program.read_text(encoding="ascii").splitlines()
-        program.write_text("\n".join(remap_instruction(line, mapping) for line in original) + "\n",
-                           encoding="ascii")
-    (output / "topology_experiment.txt").write_text(
-        f"topology={topology}\nlogical_to_mesh_nodes={','.join(map(str, mapping))}\n",
-        encoding="ascii")
+    remap_directory(output, topology)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--topology", choices=TOPOLOGIES, required=True)
+    parser.add_argument("--topology", choices=TOPOLOGIES, default="2x2",
+                        help="Target physical mesh placement (default: 2x2)")
     args = parser.parse_args()
     prepare(args.source, args.output, args.topology)
 

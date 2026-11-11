@@ -24,7 +24,9 @@ static_assert(LLM_SIM_NOC::NODE_NUM >= NUM_CORES,
 struct Topology { std::string name; std::array<int, NUM_CORES> nodes; };
 
 static Topology parseTopology(int argc, char* argv[], const char*& model_path) {
-    Topology topology{"1x4", {0, 1, 2, 3}};
+    // New integrated MLP experiments use the compact placement by default.
+    // 1x4 remains an explicit baseline selected with --topology=1x4.
+    Topology topology{"2x2", {0, 1, 8, 9}};
     model_path = nullptr;
     for (int index = 1; index < argc; ++index) {
         const std::string argument(argv[index]);
