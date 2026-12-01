@@ -1,0 +1,2 @@
+# Receive Core 3 into Core 0 K_BUFFER[24:32]
+DMA NOC READ 0 DMA K_BUFFER 0 8 24

@@ -1,0 +1,21 @@
+
+Layer 1: 512 -> 512
+  Core 0: output[0:128] weight=512x128
+  Core 1: output[128:256] weight=512x128
+  Core 2: output[256:384] weight=512x128
+  Core 3: output[384:512] weight=512x128
+
+Layer 2: 512 -> 128
+  Core 0: output[0:32] weight=512x32
+  Core 1: output[32:64] weight=512x32
+  Core 2: output[64:96] weight=512x32
+  Core 3: output[96:128] weight=512x32
+
+Layer 3: 128 -> 20
+  Core 0: output[0:5] weight=128x5
+  Core 1: output[5:10] weight=128x5
+  Core 2: output[10:15] weight=128x5
+  Core 3: output[15:20] weight=128x5
+
+Generated 4-core tensors and instructions for mlp_512_512_128_20
+Final output values: 20

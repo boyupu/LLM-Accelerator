@@ -42,6 +42,11 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(args[3], "qkv")
         self.assertEqual(args[-2:], (1, "legacy"))
 
+    def test_existing_baseline_qkv_command_selects_qkv(self):
+        args = self.invoke("--mode", "baseline", "--qkv-block", "3")
+        self.assertEqual(args[3], "qkv")
+        self.assertEqual(args[-2:], (3, "direct"))
+
     def test_large_preset_selects_bounded_qkv_by_default(self):
         (self.model / "tiled_projections.txt").write_text("bounded\n")
         args = self.invoke("--workload", "transformer")

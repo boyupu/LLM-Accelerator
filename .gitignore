@@ -16,6 +16,7 @@ Makefile
 *.pdb
 
 # Local Python and editor state
+.DS_Store
 __pycache__/
 *.pyc
 .venv/

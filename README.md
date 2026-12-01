@@ -27,7 +27,7 @@ read/write bandwidth budget across all cores. In
 
 Run `python run.py` at the repository root to select a model family, backend,
 core count and execution mode. On Windows the launcher forwards execution to
-Ubuntu-24.04 WSL; on Linux use `python3`. Both workloads share `new_code/Core`,
+the default WSL distribution; on Linux use `python3`. Both workloads share `new_code/Core`,
 `new_code/DRAM_sim` and the same CMake build in `new_code/build`.
 
 ```bash

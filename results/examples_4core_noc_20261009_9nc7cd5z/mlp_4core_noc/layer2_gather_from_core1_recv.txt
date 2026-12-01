@@ -1,0 +1,2 @@
+# Receive Core 1 into Core 0 K_BUFFER[1:2]
+DMA NOC READ 0 DMA K_BUFFER 0 1 1

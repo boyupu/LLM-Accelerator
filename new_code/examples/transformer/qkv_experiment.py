@@ -97,6 +97,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--output', type=Path, required=True, help='New experiment directory')
     p.add_argument('--block', type=int, default=3)
+    p.add_argument('--model', type=Path, help='Existing FP32 prefill model; omit to generate the lesson preset')
+    p.add_argument('--cores', type=int, choices=(1, 2, 4), help='Run one core configuration; omit to compare 1/2/4 cores')
     p.add_argument('--transfer', choices=('direct', 'legacy'), default='direct')
     p.add_argument('--compare-transfers', action='store_true', help='Run both legacy and direct schedules')
     p.add_argument('--build-dir', type=Path, help='Separate CMake build directory')
@@ -105,7 +107,7 @@ def main():
     output = args.output.resolve()
     if output.exists():
         p.error('Output exists; choose a new directory to preserve earlier results')
-    if not 0 <= args.block < 4:
+    if args.model is None and not 0 <= args.block < 4:
         p.error('This preset has blocks 0 through 3')
     output.mkdir(parents=True)
     def run(command, log):
@@ -113,17 +115,19 @@ def main():
             result = subprocess.run(list(map(str, command)), stdout=stream, stderr=subprocess.STDOUT)
         if result.returncode:
             raise RuntimeError(f'Command failed; see {output / log}')
-    model = output / 'model'
-    run([sys.executable, Path(__file__).with_name('generate_full.py'), '--output', model,
-         '--layers', 4, '--heads', 4, '--width', 16, '--hidden', 24, '--vocab', 20,
-         '--tokens', 3, 7, 3], 'generate.log')
+    model = args.model.resolve() if args.model else output / 'model'
+    if args.model is None:
+        run([sys.executable, Path(__file__).with_name('generate_full.py'), '--output', model,
+             '--layers', 4, '--heads', 4, '--width', 16, '--hidden', 24, '--vocab', 20,
+             '--tokens', 3, 7, 3], 'generate.log')
     build = args.build_dir.resolve() if args.build_dir else root / 'new_code' / 'build-qkv'
     run(['cmake', '-S', root / 'new_code', '-B', build], 'configure.log')
     run(['cmake', '--build', build, '--target', 'run_qkv', '-j', 4], 'build.log')
     reports = []
+    counts = (args.cores,) if args.cores else (1, 2, 4)
     transfers = ('legacy', 'direct') if args.compare_transfers else (args.transfer,)
     for transfer in transfers:
-        for count in (1, 2, 4):
+        for count in counts:
             label = f'{transfer}_core{count}' if args.compare_transfers else f'core{count}'
             folder = output / label
             compile_plan(model, folder, args.block, count, transfer)
@@ -133,8 +137,9 @@ def main():
                 raise RuntimeError(f'{transfer} {count}-core verification failed')
             reports.append(report)
             print(f"{transfer} {count} core PASS: total {report['modeled_ns']:.0f} ns", flush=True)
-    for report in reports:
-        report['full_model_speedup'] = reports[0]['modeled_ns'] / report['modeled_ns']
+    if counts[0] == 1:
+        for report in reports:
+            report['full_model_speedup'] = reports[0]['modeled_ns'] / report['modeled_ns']
     (output / 'summary.json').write_text(json.dumps(reports, indent=2) + '\n')
     print(f'Results: {output / "summary.json"}')
 

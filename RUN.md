@@ -45,6 +45,14 @@ python3 run.py
 
 ### 編譯並模擬 Transformer prefill
 
+FP32 prefill 可用 `--qkv-block` 指定一個 block，讓 1／2／4 核按 heads 分工計算 QKV。其餘算子由 Core 0 執行。預設 direct 模式讓各核透過 DMA／共享 DRAM 寫入完整 QKV 的不同區段；`--qkv-transfer legacy` 保留先寫 shard 再 gather 的對照路徑。從專案根目錄執行：
+
+```powershell
+.\run.ps1 --model transformer_prefill_4l_4h --backend accelerator --cores 2 --alpa off --mode qkv --qkv-block 3
+```
+
+`--qkv-block` 從 0 起算，與 `--block-split` 互斥。固定四核平台、1 ns 時脈，支援符合容量限制的 FP32 prefill。完整 1／2／4 核比較可執行 `./run_qkv.ps1`。詳見 [QKV 分工指南](QKV_GUIDE.md)。
+
 **Lab03 訓練模型。** 本機已編譯的 `model/lab03_transformer/` 會出現在 `full_transformer` 選單，使用原始 `final_model.pth` 的權重。從專案根目錄執行：
 
 ```powershell

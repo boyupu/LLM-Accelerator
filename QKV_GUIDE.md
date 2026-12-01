@@ -13,7 +13,7 @@ python run.py --workload transformer --model transformer_prefill_4l_4h --backend
 python run.py --workload transformer --model transformer_prefill_4l_4h --backend accelerator --cores 2 --mode qkv --qkv-transfer legacy
 ```
 
-Windows 的 `run.py` 會轉交 Ubuntu-24.04 WSL；Linux／WSL 使用 `python3 run.py`。
+Windows 的 `run.py` 會轉交 WSL 的預設發行版；Linux／WSL 使用 `python3 run.py`。
 `--cores` 指參與 QKV 的核心數，固定建立四個實體 core。`--qkv-block` 從 0 起算，
 省略時切最後一層；`--qkv-transfer` 預設 `direct`。這兩個選項也可自動啟用
 `qkv` 模式。模型必須是 FP32 prefill、heads 可被核心數整除，且各矩陣符合既有容量限制。
@@ -80,7 +80,7 @@ direct gather 零流量、bank／scratch 峰值，以及分塊模型四核完整
 ./run_qkv.ps1 -Transfer legacy
 ```
 
-需要 Ubuntu-24.04 WSL、Python 3、CMake、G++ 與 libsystemc-dev。預設使用 direct，依序執行 1／2／4 核。`-CompareTransfers` 對同一份模型執行 legacy 與 direct 共六組。每次建立新的 `.runs/qkv_日期時間/`，保留之前結果。CMake 使用獨立的 `new_code/build-qkv/`，不重用其他 worktree 的 build cache。
+需要 WSL Ubuntu、Python 3、CMake、G++ 與 libsystemc-dev。預設使用 WSL 的預設發行版，也可用 `-WslDistro Ubuntu` 指定。預設使用 direct，依序執行 1／2／4 核。`-CompareTransfers` 對同一份模型執行 legacy 與 direct 共六組。每次建立新的 `.runs/qkv_日期時間/`，保留之前結果。CMake 使用獨立的 `new_code/build-qkv/`。
 
 Linux／WSL 的等價入口：
 

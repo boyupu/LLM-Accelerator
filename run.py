@@ -513,7 +513,7 @@ def main():
     if args.workload and family != requested_family:
         raise RuntimeError("--model 與 --workload 的模型種類不同")
     if args.qkv_block is not None or args.qkv_transfer is not None or args.compare_cores:
-        if args.mode not in (None, "qkv"):
+        if args.mode not in (None, "baseline", "qkv"):
             raise RuntimeError("--qkv-block／--qkv-transfer 只能搭配 --mode qkv")
         args.mode = "qkv"
     batch_size = select_batch_size(args.batch_size, family, model)
@@ -665,9 +665,9 @@ if __name__ == "__main__":
         # SystemC/gem5 use Linux. Keep the same entry point in PowerShell and WSL.
         if sys.platform == "win32" and not any(arg in sys.argv[1:] for arg in ("--help", "-h", "--list")):
             linux_script = subprocess.check_output(
-                ["wsl", "-d", "Ubuntu-24.04", "--exec", "wslpath", "-a", Path(__file__).resolve().as_posix()],
+                ["wsl", "--exec", "wslpath", "-a", Path(__file__).resolve().as_posix()],
                 text=True, encoding="utf-8").strip()
-            raise SystemExit(subprocess.call(["wsl", "-d", "Ubuntu-24.04", "--exec", "python3", linux_script, *sys.argv[1:]]))
+            raise SystemExit(subprocess.call(["wsl", "--exec", "python3", linux_script, *sys.argv[1:]]))
         main()
     except (OSError, RuntimeError, subprocess.CalledProcessError, ValueError) as error:
         print(f"\n執行失敗：{error}", file=sys.stderr)

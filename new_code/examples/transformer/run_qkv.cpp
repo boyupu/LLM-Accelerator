@@ -124,7 +124,8 @@ int sc_main(int argc, char** argv) {
             << ",\"memory_profile\":\"" << (tiled ? "bounded-transformer-v1" : "compiler-bounded-transformer") << "\""
             << ",\"modeled_ns\":" << total << ",\"max_abs_error\":" << error
             << ",\"shard_max_abs_error\":" << shard_error << ",\"checked_tensors\":" << reference.reference.size()
-            << ",\"dram_GB_per_s\":25.6,\"dram_base_cycles\":50,\"phases\":[";
+            << ",\"dram_GB_per_s\":25.6,\"dram_base_cycles\":50,\"dram_queue_wait_cycles\":"
+            << timing.shared_bandwidth->queuedCycles() << ",\"phases\":[";
         const char* names[] = {"prefix", "qkv", "gather", "suffix"};
         for (int i = 0; i < 4; ++i) out << (i ? "," : "") << "{\"name\":\"" << names[i]
             << "\",\"ns\":" << times[i] << ",\"dram_bytes\":" << bytes[i]

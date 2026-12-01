@@ -1,0 +1,14 @@
+{
+  "dimensions": "512 -> 512 -> 128 -> 20",
+  "layers": 3,
+  "physical_cores": 4,
+  "parameters": 330900,
+  "macs": 330240,
+  "cpu_ns": 27391.666666666668,
+  "modeled_ns": 1809,
+  "simulator_host_ms": 15.344082999999999,
+  "simulator_max_abs_error": 1.1920928955078125e-07,
+  "cpu_max_abs_error": 1.1920928955078125e-07,
+  "merge_mode": "host_file_merge",
+  "pass": true
+}
