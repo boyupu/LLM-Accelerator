@@ -1,0 +1,287 @@
+{
+  "date": "2026-11-11",
+  "main_commit": "3b372e9397627a895891d4fded20ff0e70b3deb8",
+  "development_commit": "f2eb70551b9078372699ca4283aa39184077315c",
+  "command": "python run.py --workload transformer --model transformer_qkv_4l_4h_256d --backend accelerator --compare-cores",
+  "scope": "SystemC simulation; block 3 QKV parallelized; other operators run on Core 0; same four physical cores and shared DRAM in every run",
+  "model": {
+    "layers": 4,
+    "heads": 4,
+    "width": 256,
+    "hidden": 512,
+    "vocab": 256,
+    "tokens": [
+      3,
+      7,
+      2,
+      11,
+      3,
+      5,
+      9,
+      4
+    ],
+    "tiled_projections": true,
+    "parameter_count": 2754816,
+    "seed": 42,
+    "dtype": "float32",
+    "rms_epsilon": 1e-05,
+    "rope": "adjacent pairs",
+    "resident_bank_elements": 4096,
+    "resident_bank_bytes": 16384,
+    "mixed_bf16": false,
+    "bf16_projections": "none",
+    "weight_source": "synthetic",
+    "trained": false,
+    "instructions": 7973,
+    "graph_operations": 1529,
+    "checked_tensors": 484,
+    "fused_instructions": 7813,
+    "silu_mul_fusions": 32,
+    "fused_checked_tensors": 480
+  },
+  "reports": [
+    {
+      "pass": true,
+      "physical_cores": 4,
+      "qkv_cores": 1,
+      "block": 3,
+      "transfer_mode": "direct",
+      "dram_profile": "shared-bandwidth-v1",
+      "clock_period_ps": 1000,
+      "memory_profile": "bounded-transformer-v1",
+      "modeled_ns": 7170644,
+      "max_abs_error": 9.775161743164062e-06,
+      "shard_max_abs_error": 4.0531158447265625e-06,
+      "checked_tensors": 484,
+      "dram_GB_per_s": 25.6,
+      "dram_base_cycles": 50,
+      "phases": [
+        {
+          "name": "prefix",
+          "ns": 5256806,
+          "dram_bytes": 64486144,
+          "dram_requests": 6736
+        },
+        {
+          "name": "qkv",
+          "ns": 493958.00000000006,
+          "dram_bytes": 6324224,
+          "dram_requests": 432
+        },
+        {
+          "name": "gather",
+          "ns": 5,
+          "dram_bytes": 0,
+          "dram_requests": 0
+        },
+        {
+          "name": "suffix",
+          "ns": 1419875.0000000002,
+          "dram_bytes": 17273088,
+          "dram_requests": 1946
+        }
+      ],
+      "qkv_macs_per_core": [
+        1572864,
+        0,
+        0,
+        0
+      ],
+      "core_memory": [
+        {
+          "core": 0,
+          "peak_weight_bank_bytes": 16384,
+          "peak_input_scratch_bytes": 2048,
+          "peak_output_scratch_bytes": 3072,
+          "weight_read_requests": 5632
+        },
+        {
+          "core": 1,
+          "peak_weight_bank_bytes": 0,
+          "peak_input_scratch_bytes": 0,
+          "peak_output_scratch_bytes": 0,
+          "weight_read_requests": 0
+        },
+        {
+          "core": 2,
+          "peak_weight_bank_bytes": 0,
+          "peak_input_scratch_bytes": 0,
+          "peak_output_scratch_bytes": 0,
+          "weight_read_requests": 0
+        },
+        {
+          "core": 3,
+          "peak_weight_bank_bytes": 0,
+          "peak_input_scratch_bytes": 0,
+          "peak_output_scratch_bytes": 0,
+          "weight_read_requests": 0
+        }
+      ],
+      "full_model_speedup": 1.0,
+      "qkv_and_gather_ns": 493963.00000000006,
+      "qkv_path_speedup": 1.0
+    },
+    {
+      "pass": true,
+      "physical_cores": 4,
+      "qkv_cores": 2,
+      "block": 3,
+      "transfer_mode": "direct",
+      "dram_profile": "shared-bandwidth-v1",
+      "clock_period_ps": 1000,
+      "memory_profile": "bounded-transformer-v1",
+      "modeled_ns": 6929933,
+      "max_abs_error": 9.775161743164062e-06,
+      "shard_max_abs_error": 4.0531158447265625e-06,
+      "checked_tensors": 484,
+      "dram_GB_per_s": 25.6,
+      "dram_base_cycles": 50,
+      "phases": [
+        {
+          "name": "prefix",
+          "ns": 5256806,
+          "dram_bytes": 64486144,
+          "dram_requests": 6736
+        },
+        {
+          "name": "qkv",
+          "ns": 253247,
+          "dram_bytes": 6332416,
+          "dram_requests": 480
+        },
+        {
+          "name": "gather",
+          "ns": 5,
+          "dram_bytes": 0,
+          "dram_requests": 0
+        },
+        {
+          "name": "suffix",
+          "ns": 1419875.0000000002,
+          "dram_bytes": 17273088,
+          "dram_requests": 1946
+        }
+      ],
+      "qkv_macs_per_core": [
+        786432,
+        786432,
+        0,
+        0
+      ],
+      "core_memory": [
+        {
+          "core": 0,
+          "peak_weight_bank_bytes": 16384,
+          "peak_input_scratch_bytes": 2048,
+          "peak_output_scratch_bytes": 3072,
+          "weight_read_requests": 5424
+        },
+        {
+          "core": 1,
+          "peak_weight_bank_bytes": 15360,
+          "peak_input_scratch_bytes": 1024,
+          "peak_output_scratch_bytes": 1536,
+          "weight_read_requests": 208
+        },
+        {
+          "core": 2,
+          "peak_weight_bank_bytes": 0,
+          "peak_input_scratch_bytes": 0,
+          "peak_output_scratch_bytes": 0,
+          "weight_read_requests": 0
+        },
+        {
+          "core": 3,
+          "peak_weight_bank_bytes": 0,
+          "peak_input_scratch_bytes": 0,
+          "peak_output_scratch_bytes": 0,
+          "weight_read_requests": 0
+        }
+      ],
+      "full_model_speedup": 1.0347349678561106,
+      "qkv_and_gather_ns": 253252,
+      "qkv_path_speedup": 1.9504801541547552
+    },
+    {
+      "pass": true,
+      "physical_cores": 4,
+      "qkv_cores": 4,
+      "block": 3,
+      "transfer_mode": "direct",
+      "dram_profile": "shared-bandwidth-v1",
+      "clock_period_ps": 1000,
+      "memory_profile": "bounded-transformer-v1",
+      "modeled_ns": 6926375,
+      "max_abs_error": 9.775161743164062e-06,
+      "shard_max_abs_error": 4.0531158447265625e-06,
+      "checked_tensors": 484,
+      "dram_GB_per_s": 25.6,
+      "dram_base_cycles": 50,
+      "phases": [
+        {
+          "name": "prefix",
+          "ns": 5256806,
+          "dram_bytes": 64486144,
+          "dram_requests": 6736
+        },
+        {
+          "name": "qkv",
+          "ns": 249689.00000000003,
+          "dram_bytes": 6348800,
+          "dram_requests": 544
+        },
+        {
+          "name": "gather",
+          "ns": 5,
+          "dram_bytes": 0,
+          "dram_requests": 0
+        },
+        {
+          "name": "suffix",
+          "ns": 1419875.0000000002,
+          "dram_bytes": 17273088,
+          "dram_requests": 1946
+        }
+      ],
+      "qkv_macs_per_core": [
+        393216,
+        393216,
+        393216,
+        393216
+      ],
+      "core_memory": [
+        {
+          "core": 0,
+          "peak_weight_bank_bytes": 16384,
+          "peak_input_scratch_bytes": 2048,
+          "peak_output_scratch_bytes": 3072,
+          "weight_read_requests": 5320
+        },
+        {
+          "core": 1,
+          "peak_weight_bank_bytes": 16128,
+          "peak_input_scratch_bytes": 1024,
+          "peak_output_scratch_bytes": 768,
+          "weight_read_requests": 104
+        },
+        {
+          "core": 2,
+          "peak_weight_bank_bytes": 16128,
+          "peak_input_scratch_bytes": 1024,
+          "peak_output_scratch_bytes": 768,
+          "weight_read_requests": 104
+        },
+        {
+          "core": 3,
+          "peak_weight_bank_bytes": 16128,
+          "peak_input_scratch_bytes": 1024,
+          "peak_output_scratch_bytes": 768,
+          "weight_read_requests": 104
+        }
+      ],
+      "full_model_speedup": 1.0352664994315208,
+      "qkv_and_gather_ns": 249694.00000000003,
+      "qkv_path_speedup": 1.9782734066497394
+    }
+  ]
+}

@@ -14,7 +14,7 @@ python3 run.py
 
 程式每次啟動都會掃描 `model/` 的子資料夾，依照檔案格式辨認模型，不靠資料夾名稱前綴。新增符合現有格式的模型後，下次執行選單就會自動增加。程式會依序詢問模型、CPU／加速器／兩者比較、加速器核心數，以及適用的最佳化模式。它會按需編譯 SystemC 執行器；4-core MLP 也會自動從 `model.json` 產生分割權重和各階段指令。產物放在 `.runs/`，不會覆寫原始模型。
 
-目前模型目錄聚焦於 MLP，共 11 個可執行模型。CNN、Attention、QKV 與 Transformer 的模型資料已移除；相關產生器及執行器仍保留，下列非 MLP 指令須先重新產生對應模型。
+目前 `model/` 目錄有 11 個可執行 MLP 模型。Transformer 另提供 6 個內建 preset，選取時自動產生至 `.runs/transformer_presets/`；使用 `--workload transformer --list` 查看。QKV 切分也由同一個 `run.py` 啟動，詳見本文件末段與 [QKV_GUIDE.md](QKV_GUIDE.md)。其他非 MLP 範例須先產生對應模型。
 
 目前 11 個 MLP 都是 batch size 32，無須另加 batch 參數。每個 forward 執行完整 32 筆不同輸入；Array 仍逐筆處理，沿用每核原有 scratch 容量。畫面的整批時間與平均每筆時間會分開標示。原本 batch 1 的結果仍屬歷史資料；請重新執行以下入口產生 batch 32 計畫／cost 表，不能直接重用舊表。此次轉換前的模型資料與既有比較結果另備份於本機 `.runs/batch32_conversion/batch1_results/`。
 
@@ -45,13 +45,13 @@ python3 run.py
 
 ### 編譯並模擬 Transformer prefill
 
-FP32 prefill 可用 `--qkv-block` 指定一個 block，讓 1／2／4 核按 heads 分工計算 QKV。其餘算子由 Core 0 執行，DMA 經共享 DRAM 拼回完整 QKV。從專案根目錄執行：
+FP32 prefill 可用 `--qkv-block` 指定一個 block，讓 1／2／4 核按 heads 分工計算 QKV。其餘算子由 Core 0 執行。預設 direct 模式讓各核透過 DMA／共享 DRAM 寫入完整 QKV 的不同區段；`--qkv-transfer legacy` 保留先寫 shard 再 gather 的對照路徑。從專案根目錄執行：
 
 ```powershell
-.\run.ps1 --model transformer_prefill_4l_4h --backend accelerator --cores 2 --alpa off --mode baseline --qkv-block 3
+.\run.ps1 --model transformer_prefill_4l_4h --backend accelerator --cores 2 --alpa off --mode qkv --qkv-block 3
 ```
 
-`--qkv-block` 從 0 起算，與 `--block-split` 互斥。固定四核平台、1 ns 時脈，支援符合容量限制的小型 FP32 baseline prefill。完整 1／2／4 核比較可執行 `./run_qkv.ps1`。詳見 [QKV 分工指南](new_code/examples/transformer/QKV_GUIDE.md)。
+`--qkv-block` 從 0 起算，與 `--block-split` 互斥。固定四核平台、1 ns 時脈，支援符合容量限制的 FP32 prefill。完整 1／2／4 核比較可執行 `./run_qkv.ps1`。詳見 [QKV 分工指南](QKV_GUIDE.md)。
 
 **Lab03 訓練模型。** 本機已編譯的 `model/lab03_transformer/` 會出現在 `full_transformer` 選單，使用原始 `final_model.pth` 的權重。從專案根目錄執行：
 
@@ -201,3 +201,17 @@ MLP steady 量測三次完整 batch forward 並取平均，Transformer 量一次
 CPU 的 DDR3 控制器與加速器的共享頻寬模型仍不同；兩邊都未經實體硬體校準。
 
 第一次執行 gem5 CPU 前，請依 [CPU.md](CPU.md) 安裝／建置 gem5；SystemC 執行需要 WSL 中的 CMake、C++ 編譯器與 SystemC。可先執行 `python3 run.py --list` 檢查目前辨認到的模型。
+# 統一選擇 MLP 與 Transformer QKV
+
+在專案根目錄執行 `python run.py` 可使用互動選單；Linux／WSL 使用 `python3`。
+`--workload mlp` 或 `--workload transformer` 可以直接篩選模型類型，搭配 `--list` 列出模型。
+
+```bash
+python3 run.py --workload mlp --model mlp_16_32_8 --batch-size 1 --backend accelerator --cores 1
+python3 run.py --workload mlp --model mlp_16_32_8 --batch-size 1 --backend accelerator --cores 4 --alpa best
+python3 run.py --workload transformer --model transformer_qkv_4l_4h_256d --backend accelerator --compare-cores
+```
+
+QKV 切分沿用共用 Core／DMA／DRAM，預設以 direct 方式寫入完整 QKV 張量；
+可加 `--qkv-transfer legacy` 比較原有 gather。省略 `--qkv-block` 時切最後一層。
+每次輸出保存在 `.runs/<模型>/qkv_*/plan/`；完整限制與說明見 [QKV_GUIDE.md](QKV_GUIDE.md)。

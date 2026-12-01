@@ -1,4 +1,4 @@
-// Four barrier-separated phases: prefix, parallel QKV, DMA gather, suffix.
+// Four phases: prefix, parallel QKV, optional legacy DMA gather, suffix.
 #include <systemc.h>
 #include <filesystem>
 #include <fstream>
@@ -28,12 +28,16 @@ int sc_main(int argc, char** argv) {
         if (!(manifest >> count >> block >> width >> tokens) || (count != 1 && count != 2 && count != 4) ||
             block < 0 || width <= 0 || tokens <= 0 || width % count)
             throw std::runtime_error("Invalid QKV plan");
+        std::string transfer = "legacy"; // Four-field manifests use the original gather schedule.
+        manifest >> transfer;
+        if (transfer != "direct" && transfer != "legacy") throw std::runtime_error("Invalid QKV transfer mode");
+        const bool tiled = std::filesystem::exists("tiled_projections.txt");
         CpuModel reference; reference.run();
         for (const auto& [name, values] : reference.reference) {
             if (max_error(values, reference.tensors.at(name)) > 1e-5) throw std::runtime_error("CPU reference mismatch");
             save("state_" + name + ".bin", Values(values.size(), std::numeric_limits<float>::quiet_NaN()));
         }
-        for (int i = 0; i < count; ++i)
+        for (int i = 0; transfer == "legacy" && i < count; ++i)
             save("qkv_core" + std::to_string(i) + ".bin", Values(tokens * 3 * width / count,
                  std::numeric_limits<float>::quiet_NaN()));
         sc_clock clk("clk", 1, SC_NS);
@@ -45,14 +49,14 @@ int sc_main(int argc, char** argv) {
         std::vector<std::unique_ptr<Core<float>>> cores;
         // Always the same four-core platform; unused cores are idle in the control.
         for (int i = 0; i < 4; ++i) {
-            // bounded_mlp rejects attention QK/SV. Compiler checks this small
-            // preset's matrix and scratch sizes before using the Transformer path.
-            cores.push_back(std::make_unique<Core<float>>(("core" + std::to_string(i)).c_str(), "idle.txt", i, false, timing));
+            // Large projections use the shared MLP row-tiling engine. Attention
+            // remains bounded by one bank; DMA checks the same scratch limits.
+            cores.push_back(std::make_unique<Core<float>>(("core" + std::to_string(i)).c_str(), "idle.txt", i, tiled, timing));
             cores.back()->clk(clk);
         }
         auto drain = [&]() {
             int quiet = 0;
-            for (int cycle = 0; cycle < 2000000 && quiet < 5; ++cycle) {
+            for (int cycle = 0; cycle < 100000000 && quiet < 5; ++cycle) {
                 sc_start(1, SC_NS);
                 const bool done = std::all_of(cores.begin(), cores.end(), [](const auto& c) { return idle(*c); });
                 quiet = done ? quiet + 1 : 0;
@@ -62,12 +66,14 @@ int sc_main(int argc, char** argv) {
         drain(); // Finish startup before loading any work.
         std::vector<double> times;
         std::vector<uint64_t> bytes;
+        std::vector<uint64_t> requests;
         double shard_error = 0;
         std::vector<uint64_t> qkv_macs;
         const auto prefix = "l" + std::to_string(block) + "_";
         for (int phase = 0; phase < 4; ++phase) {
             const auto start = sc_time_stamp();
             const auto byte_start = timing.shared_bandwidth->bytes();
+            const auto request_start = timing.shared_bandwidth->requests();
             std::vector<uint64_t> before;
             for (const auto& c : cores) before.push_back(c->array_unit->macOperations());
             const int participants = phase == 1 ? count : 1;
@@ -80,17 +86,23 @@ int sc_main(int argc, char** argv) {
             drain(); // No clock advances between the start calls above.
             times.push_back((sc_time_stamp() - start).to_seconds() * 1e9);
             bytes.push_back(timing.shared_bandwidth->bytes() - byte_start);
+            requests.push_back(timing.shared_bandwidth->requests() - request_start);
             if (phase == 1) {
                 const auto& expected = reference.reference.at(prefix + "qkv");
                 const int span = width / count;
+                // Verification only: no model data is written or rearranged on the host.
+                const auto full = transfer == "direct" ? load("state_" + prefix + "qkv.bin") : Values{};
                 for (int i = 0; i < count; ++i) {
-                    Values shard;
+                    Values shard, actual;
                     for (int t = 0; t < tokens; ++t)
                         for (int part = 0; part < 3; ++part)
-                            for (int c = 0; c < span; ++c)
+                            for (int c = 0; c < span; ++c) {
                                 shard.push_back(expected.at(t * 3 * width + part * width + i * span + c));
-                    shard_error = std::max(shard_error, max_error(load(count == 1 ? "state_" + prefix + "qkv.bin" :
-                        "qkv_core" + std::to_string(i) + ".bin"), shard));
+                                if (transfer == "direct") actual.push_back(full.at(t * 3 * width + part * width + i * span + c));
+                            }
+                    if (transfer == "legacy") actual = load(count == 1 ? "state_" + prefix + "qkv.bin" :
+                        "qkv_core" + std::to_string(i) + ".bin");
+                    shard_error = std::max(shard_error, max_error(actual, shard));
                 }
                 for (int i = 0; i < 4; ++i) {
                     qkv_macs.push_back(cores[i]->array_unit->macOperations() - before[i]);
@@ -107,16 +119,30 @@ int sc_main(int argc, char** argv) {
         std::ofstream out("qkv_comparison.json");
         out << std::setprecision(17) << "{\"pass\":" << (pass ? "true" : "false")
             << ",\"physical_cores\":4,\"qkv_cores\":" << count << ",\"block\":" << block
+            << ",\"transfer_mode\":\"" << transfer << "\""
+            << ",\"dram_profile\":\"shared-bandwidth-v1\",\"clock_period_ps\":1000"
+            << ",\"memory_profile\":\"" << (tiled ? "bounded-transformer-v1" : "compiler-bounded-transformer") << "\""
             << ",\"modeled_ns\":" << total << ",\"max_abs_error\":" << error
             << ",\"shard_max_abs_error\":" << shard_error << ",\"checked_tensors\":" << reference.reference.size()
-            << ",\"dram_GB_per_s\":25.6,\"dram_base_cycles\":50"
-            << ",\"dram_profile\":\"shared-bandwidth-v1\",\"dram_queue_wait_cycles\":"
+            << ",\"dram_GB_per_s\":25.6,\"dram_base_cycles\":50,\"dram_queue_wait_cycles\":"
             << timing.shared_bandwidth->queuedCycles() << ",\"phases\":[";
         const char* names[] = {"prefix", "qkv", "gather", "suffix"};
         for (int i = 0; i < 4; ++i) out << (i ? "," : "") << "{\"name\":\"" << names[i]
-            << "\",\"ns\":" << times[i] << ",\"dram_bytes\":" << bytes[i] << '}';
+            << "\",\"ns\":" << times[i] << ",\"dram_bytes\":" << bytes[i]
+            << ",\"dram_requests\":" << requests[i] << '}';
         out << "],\"qkv_macs_per_core\":[";
         for (int i = 0; i < 4; ++i) out << (i ? "," : "") << qkv_macs[i];
+        out << "],\"core_memory\":[";
+        for (int i = 0; i < 4; ++i) {
+            const auto& a = *cores[i]->array_unit;
+            if (tiled && (a.peakWeightBankBytes() > 16384 || a.peakInputScratchBytes() > 4096 || a.peakOutputScratchBytes() > 4096))
+                throw std::runtime_error("Transformer exceeded bounded Array capacity");
+            out << (i ? "," : "") << "{\"core\":" << i
+                << ",\"peak_weight_bank_bytes\":" << a.peakWeightBankBytes()
+                << ",\"peak_input_scratch_bytes\":" << a.peakInputScratchBytes()
+                << ",\"peak_output_scratch_bytes\":" << a.peakOutputScratchBytes()
+                << ",\"weight_read_requests\":" << a.weightReadRequests() << '}';
+        }
         out << "]}\n";
         if (!out) throw std::runtime_error("Cannot save QKV report");
         std::cout << "QKV " << count << " core: " << (pass ? "PASS" : "FAIL") << "; full model " << total

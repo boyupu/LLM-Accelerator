@@ -99,6 +99,8 @@ int sc_main(int argc, char* argv[]) {
         if (mode != "resident" && mode != "baseline" && !fused) throw std::runtime_error("Use resident, baseline, fused or bf16 mode");
         std::filesystem::current_path(std::filesystem::absolute(argc > 2 ? argv[2] :
             (mixed_bf16 ? std::string(FULL_MODEL_DIR) + "_bf16" : std::string(FULL_MODEL_DIR))));
+        if (std::filesystem::exists("tiled_projections.txt"))
+            throw std::runtime_error("Tiled projections require run.py --mode qkv (bounded Array execution)");
         int physical_cores = 1;
         std::vector<int> block_split;
         history_ready = true;

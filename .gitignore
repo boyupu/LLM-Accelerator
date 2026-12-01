@@ -1,5 +1,6 @@
 # Local build directories and CMake-generated files
 build/
+/new_code/build-qkv/
 cmake-build-*/
 CMakeFiles/
 CMakeCache.txt

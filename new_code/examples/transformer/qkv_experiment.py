@@ -15,12 +15,14 @@ def read_tensor(name, offset, length, dst):
             f'DMA DRAM READ 0 {dst} 0 {length} 0']
 
 
-def write_tensor(name, offset, length, src):
-    return [f'DMA {src} 0 DRAM WRITE 0 {length} 0',
+def write_tensor(name, offset, length, src, source_offset=0):
+    return [f'DMA {src} 0 DRAM WRITE 0 {length} {source_offset}',
             f'DRAM 0 {name} {offset * 4} {length * 4}']
 
 
-def compile_plan(model, output, block, count):
+def compile_plan(model, output, block, count, transfer='direct'):
+    if transfer not in ('direct', 'legacy'):
+        raise ValueError('QKV transfer must be direct or legacy')
     config = json.loads((model / 'model.json').read_text())
     if config.get('mixed_bf16') or (model / 'generation.txt').exists():
         raise ValueError('Only FP32 prefill is supported')
@@ -28,7 +30,8 @@ def compile_plan(model, output, block, count):
     if not 0 <= block < config['layers']:
         raise ValueError('Block index outside model')
     columns = head_columns(width, heads, count)
-    if width * 3 * width * 4 > 16384 or width * 3 > 1024:
+    tiled = config.get('tiled_projections', False)
+    if (not tiled and width * 3 * width * 4 > 16384) or width * 3 > 1024:
         raise ValueError('This lesson requires the full QKV matrix to fit the 16 KiB bank and 4 KiB scratch')
     prefix = f'l{block}_'
     source, destination = f'state_{prefix}norm1.bin', f'state_{prefix}qkv.bin'
@@ -39,7 +42,8 @@ def compile_plan(model, output, block, count):
             if fields[1] not in ('IS', 'OS', 'QK', 'SV'):
                 raise ValueError('Unsupported Array instruction')
             rows, cols = map(int, fields[2:4])
-            if rows <= 0 or cols <= 0 or rows * cols > 4096 or max(rows, cols) > 1024:
+            bounded_projection = tiled and fields[1] in ('IS', 'OS')
+            if rows <= 0 or cols <= 0 or (not bounded_projection and rows * cols > 4096) or max(rows, cols) > 1024:
                 raise ValueError('Array instruction exceeds bank/scratch capacity')
     begin = max(i + 1 for i, line in enumerate(lines) if line.startswith(f'DRAM 0 {source} '))
     end = max(i + 1 for i, line in enumerate(lines) if line.startswith(f'DRAM 0 {destination} '))
@@ -51,6 +55,8 @@ def compile_plan(model, output, block, count):
     if lines[begin:end] != expected_program:
         raise ValueError('Unsupported QKV instruction layout; refusing an ambiguous stage boundary')
     shutil.copytree(model, output)
+    if tiled:
+        (output / 'tiled_projections.txt').write_text('bounded-transformer-v1\n')
     weights = load(model / f'{prefix}wqkv.bin')
     programs = {'prefix.txt': lines[:begin], 'suffix.txt': lines[end:], 'idle.txt': ['# idle']}
     gather = []
@@ -63,18 +69,27 @@ def compile_plan(model, output, block, count):
             program += read_tensor(source, token * width, width, 'ARRAY IN')
             # Same baseline policy for all configurations: one weight fetch per token.
             program += [f'ARRAY IS {width} {len(cols)} {name} 0 {width * len(cols) * 4}']
-            program += write_tensor(target, token * len(cols), len(cols), 'ARRAY OUT')
-            if count > 1:
+            if count > 1 and transfer == 'direct':
+                # Each core writes three disjoint Q/K/V ranges in the final layout.
+                # DMA source offsets select its local Array output; these are real
+                # timed writes through the same shared DRAM, not a host-side merge.
+                span = width // count
+                for part in range(3):
+                    program += write_tensor(destination, token * 3 * width + part * width + core * span,
+                                            span, 'ARRAY OUT', source_offset=part * span)
+            else:
+                program += write_tensor(target, token * len(cols), len(cols), 'ARRAY OUT')
+            if count > 1 and transfer == 'legacy':
                 span = width // count
                 for part in range(3):
                     gather += read_tensor(target, token * len(cols) + part * span, span, 'DMA K_BUFFER')
                     gather += write_tensor(destination, token * 3 * width + part * width + core * span,
                                            span, 'DMA K_BUFFER')
         programs[f'qkv_core{core}.txt'] = program
-    programs['gather.txt'] = gather or ['# Single core already wrote the final layout']
+    programs['gather.txt'] = gather or ['# QKV cores already wrote the final layout']
     for name, program in programs.items():
         (output / name).write_text('\n'.join(program) + '\n')
-    (output / 'qkv_plan.txt').write_text(f'{count} {block} {width} {tokens}\n')
+    (output / 'qkv_plan.txt').write_text(f'{count} {block} {width} {tokens} {transfer}\n')
     (output / 'qkv_columns.json').write_text(json.dumps(columns, indent=2) + '\n')
 
 
@@ -83,7 +98,10 @@ def main():
     p.add_argument('--output', type=Path, required=True, help='New experiment directory')
     p.add_argument('--block', type=int, default=3)
     p.add_argument('--model', type=Path, help='Existing FP32 prefill model; omit to generate the lesson preset')
-    p.add_argument('--cores', type=int, choices=(1, 2, 4), help='Run one configuration; omit to compare 1/2/4 cores')
+    p.add_argument('--cores', type=int, choices=(1, 2, 4), help='Run one core configuration; omit to compare 1/2/4 cores')
+    p.add_argument('--transfer', choices=('direct', 'legacy'), default='direct')
+    p.add_argument('--compare-transfers', action='store_true', help='Run both legacy and direct schedules')
+    p.add_argument('--build-dir', type=Path, help='Separate CMake build directory')
     args = p.parse_args()
     root = Path(__file__).resolve().parents[3]
     output = args.output.resolve()
@@ -102,20 +120,23 @@ def main():
         run([sys.executable, Path(__file__).with_name('generate_full.py'), '--output', model,
              '--layers', 4, '--heads', 4, '--width', 16, '--hidden', 24, '--vocab', 20,
              '--tokens', 3, 7, 3], 'generate.log')
-    build = root / 'new_code' / 'build'
+    build = args.build_dir.resolve() if args.build_dir else root / 'new_code' / 'build-qkv'
     run(['cmake', '-S', root / 'new_code', '-B', build], 'configure.log')
     run(['cmake', '--build', build, '--target', 'run_qkv', '-j', 4], 'build.log')
     reports = []
     counts = (args.cores,) if args.cores else (1, 2, 4)
-    for count in counts:
-        folder = output / f'core{count}'
-        compile_plan(model, folder, args.block, count)
-        run([build / 'bin' / 'run_qkv', folder], f'core{count}.log')
-        report = json.loads((folder / 'qkv_comparison.json').read_text())
-        if not report['pass']:
-            raise RuntimeError(f'{count}-core verification failed')
-        reports.append(report)
-        print(f"{count} core PASS: total {report['modeled_ns']:.0f} ns", flush=True)
+    transfers = ('legacy', 'direct') if args.compare_transfers else (args.transfer,)
+    for transfer in transfers:
+        for count in counts:
+            label = f'{transfer}_core{count}' if args.compare_transfers else f'core{count}'
+            folder = output / label
+            compile_plan(model, folder, args.block, count, transfer)
+            run([build / 'bin' / 'run_qkv', folder], f'{label}.log')
+            report = json.loads((folder / 'qkv_comparison.json').read_text())
+            if not report['pass']:
+                raise RuntimeError(f'{transfer} {count}-core verification failed')
+            reports.append(report)
+            print(f"{transfer} {count} core PASS: total {report['modeled_ns']:.0f} ns", flush=True)
     if counts[0] == 1:
         for report in reports:
             report['full_model_speedup'] = reports[0]['modeled_ns'] / report['modeled_ns']

@@ -1,4 +1,4 @@
-"""Compile a tiny complete decoder-only Transformer forward graph to Core instructions."""
+"""Compile a complete decoder Transformer, with optional bounded projection tiling."""
 import json
 import math
 from pathlib import Path
@@ -30,9 +30,10 @@ def save(path, values):
 
 
 class Builder:
-    def __init__(self, root, mixed_bf16=False):
+    def __init__(self, root, mixed_bf16=False, tiled_projections=False):
         self.root = root
         self.mixed_bf16 = mixed_bf16
+        self.tiled_projections = tiled_projections
         self.constants, self.outputs, self.data = {}, {}, {}
         self.graph, self.instructions = [], []
         self.fusions = []
@@ -80,7 +81,8 @@ class Builder:
         if low:
             packed = [bf16_bits(value) for value in self.data[weight]]
             (self.root / weight_path).write_bytes(struct.pack("<" + "H" * len(packed), *packed))
-        self.instructions.append(f"ARRAY {'LOAD_BF16' if low else 'LOAD'} {rows} {cols} {weight_path} 0 {rows * cols * (2 if low else 4)}")
+        if not self.tiled_projections:
+            self.instructions.append(f"ARRAY {'LOAD_BF16' if low else 'LOAD'} {rows} {cols} {weight_path} 0 {rows * cols * (2 if low else 4)}")
         for token in range(start, seq):
             self.record("LINEAR_BF16" if low else "LINEAR", src, weight, dst, token * rows, token * cols, rows, cols)
             out = [0.0] * cols
@@ -91,7 +93,8 @@ class Builder:
                     out[col] = f32(out[col] + f32(x * w))
             self.data[dst][token * cols:(token + 1) * cols] = out
             self.read(src, token * rows, rows, "ARRAY IN")
-            self.instructions.append(f"ARRAY {'IS_BF16' if low else 'IS'} {rows} {cols} REUSE")
+            operand = f"{weight_path} 0 {rows * cols * 4}" if self.tiled_projections else "REUSE"
+            self.instructions.append(f"ARRAY {'IS_BF16' if low else 'IS'} {rows} {cols} {operand}")
             self.write(dst, token * cols, cols, "ARRAY OUT")
 
     def vector(self, op, a, b, dst, ao, bo, do, length):
@@ -219,6 +222,7 @@ def emit_layers(b, start, seq, width, hidden, heads, depth, vocab, *, step_embed
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bf16", action="store_true", help="BF16 projections, FP32 accumulation; FP32 attention and LM head")
+    parser.add_argument("--tiled-projections", action="store_true", help="FP32 QKV runner: stream projection rows through the bounded 16 KiB bank")
     parser.add_argument("--output", type=Path, help="New directory for the compiled model")
     parser.add_argument("--layers", type=int, default=2)
     parser.add_argument("--heads", type=int, default=4)
@@ -245,16 +249,22 @@ def main():
     if max(total_positions, width, hidden, vocab) > 2048:
         parser.error("A vector operation would exceed the 2048-element limit")
     projection_bytes = 2 if args.bf16 else 4
-    if max(width * max(3 * width, hidden) * projection_bytes, width * vocab * 4) > 16384:
+    if args.tiled_projections and (args.bf16 or args.generate):
+        parser.error("--tiled-projections supports FP32 prefill only")
+    if args.tiled_projections and (max(3 * width, hidden, vocab, seq) > 1024 or seq * (width // heads) > 4096):
+        parser.error("Tiled models require 4 KiB Array scratch and attention matrices within 16 KiB")
+    if not args.tiled_projections and max(width * max(3 * width, hidden) * projection_bytes, width * vocab * 4) > 16384:
         parser.error("A projection exceeds the 16 KiB weight bank; this compiler does not tile weights")
     dim = width // heads
     default = (width, hidden, heads, depth, vocab, token_ids, args.seed) == (32, 64, 4, 2, 32, [3, 7, 2, 11], 42)
-    if (not default or args.generate or args.weights_dir) and args.output is None:
+    if (not default or args.generate or args.weights_dir or args.tiled_projections) and args.output is None:
         parser.error("Use --output for a custom model or generation bundle")
     root = args.output or Path(__file__).resolve().parents[3] / ("model/full_transformer_2l_4h_32d_bf16" if args.bf16 else "model/full_transformer_2l_4h_32d")
     root.mkdir(parents=True, exist_ok=args.output is None)
     rng = random.Random(args.seed)
-    b = Builder(root, args.bf16)
+    b = Builder(root, args.bf16, args.tiled_projections)
+    if args.tiled_projections:
+        (root / "tiled_projections.txt").write_text("16 KiB bank; 4 KiB input/output scratch; FP32 prefill\n")
     def parameter(name, defaults):
         values = defaults
         if args.weights_dir:
@@ -328,6 +338,8 @@ def main():
     (root / "fused.txt").write_text("\n".join(fused) + "\n", encoding="ascii")
     (root / "fused_elided.txt").write_text("\n".join(sorted(b.elided)) + "\n", encoding="ascii")
     config = dict(layers=depth, heads=heads, width=width, hidden=hidden, vocab=vocab, tokens=token_ids,
+                  tiled_projections=args.tiled_projections,
+                  parameter_count=depth * (4 * width * width + 3 * width * hidden + 2 * width) + 2 * width * vocab + width,
                   seed=args.seed, dtype="float32", rms_epsilon=1e-5, rope="adjacent pairs",
                   resident_bank_elements=4096, resident_bank_bytes=16384, mixed_bf16=args.bf16,
                   bf16_projections="QKV, attention output, FFN gate/up/down" if args.bf16 else "none",
