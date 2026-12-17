@@ -1,4 +1,4 @@
-// Four phases: prefix, parallel QKV, optional legacy DMA gather, suffix.
+// Run the original QKV plan or extend it through one block's causal Attention.
 #include <systemc.h>
 #include <filesystem>
 #include <fstream>
@@ -31,12 +31,35 @@ int sc_main(int argc, char** argv) {
         std::string transfer = "legacy"; // Four-field manifests use the original gather schedule.
         manifest >> transfer;
         if (transfer != "direct" && transfer != "legacy") throw std::runtime_error("Invalid QKV transfer mode");
+        const bool partition_attention = std::filesystem::exists("attention_plan.txt");
+        std::string attention_partition;
+        int heads = 0, attention_cores = 0;
+        if (partition_attention) {
+            std::ifstream attention_manifest("attention_plan.txt");
+            if (!(attention_manifest >> attention_partition >> heads >> attention_cores) || heads < count || heads % count ||
+                width % heads || (width / heads) % 2 || transfer != "direct" ||
+                (attention_cores != 1 && attention_cores != 2 && attention_cores != 4) ||
+                (attention_partition == "queries" ? attention_cores < count : attention_cores != count) ||
+                (attention_partition != "qkv-only" && attention_partition != "heads" &&
+                 attention_partition != "queries" && attention_partition != "heads-direct"))
+                throw std::runtime_error("Invalid Attention plan");
+        }
+        const bool direct_heads = attention_partition == "heads-direct";
+        const int dim = partition_attention ? width / heads : 0;
+        const auto prefix = "l" + std::to_string(block) + "_";
+        const auto head_tensor = [&](char kind, int head) {
+            return std::string(kind == 'v' ? "state_" : "raw_") + prefix + kind + "h" + std::to_string(head) + ".bin";
+        };
         const bool tiled = std::filesystem::exists("tiled_projections.txt");
         CpuModel reference; reference.run();
         for (const auto& [name, values] : reference.reference) {
             if (max_error(values, reference.tensors.at(name)) > 1e-5) throw std::runtime_error("CPU reference mismatch");
             save("state_" + name + ".bin", Values(values.size(), std::numeric_limits<float>::quiet_NaN()));
         }
+        if (direct_heads)
+            for (int head = 0; head < heads; ++head)
+                for (char kind : {'q', 'k'})
+                    save(head_tensor(kind, head), Values(tokens * dim, std::numeric_limits<float>::quiet_NaN()));
         for (int i = 0; transfer == "legacy" && i < count; ++i)
             save("qkv_core" + std::to_string(i) + ".bin", Values(tokens * 3 * width / count,
                  std::numeric_limits<float>::quiet_NaN()));
@@ -68,18 +91,21 @@ int sc_main(int argc, char** argv) {
         std::vector<uint64_t> bytes;
         std::vector<uint64_t> requests;
         double shard_error = 0;
-        std::vector<uint64_t> qkv_macs;
-        const auto prefix = "l" + std::to_string(block) + "_";
-        for (int phase = 0; phase < 4; ++phase) {
+        std::vector<uint64_t> qkv_macs, attention_macs;
+        std::vector<std::string> phases = {"prefix", "qkv", "gather"};
+        if (partition_attention) phases.insert(phases.end(), {"rope", "attention"});
+        phases.push_back("suffix");
+        for (const auto& phase : phases) {
             const auto start = sc_time_stamp();
             const auto byte_start = timing.shared_bandwidth->bytes();
             const auto request_start = timing.shared_bandwidth->requests();
             std::vector<uint64_t> before;
             for (const auto& c : cores) before.push_back(c->array_unit->macOperations());
-            const int participants = phase == 1 ? count : 1;
+            const bool parallel = phase == "qkv" || phase == "rope" || phase == "attention";
+            const int participants = phase == "attention" && attention_partition != "qkv-only"
+                ? attention_cores : (phase == "qkv" || phase == "rope") ? count : 1;
             for (int i = 0; i < participants; ++i) {
-                const auto file = phase == 0 ? "prefix.txt" : phase == 1 ? "qkv_core" + std::to_string(i) + ".txt" :
-                                  phase == 2 ? "gather.txt" : "suffix.txt";
+                const auto file = phase + (parallel ? "_core" + std::to_string(i) : "") + ".txt";
                 cores[i]->loadInstructions(file);
                 cores[i]->startExecution();
             }
@@ -87,18 +113,33 @@ int sc_main(int argc, char** argv) {
             times.push_back((sc_time_stamp() - start).to_seconds() * 1e9);
             bytes.push_back(timing.shared_bandwidth->bytes() - byte_start);
             requests.push_back(timing.shared_bandwidth->requests() - request_start);
-            if (phase == 1) {
+            if (phase == "attention") {
+                for (int i = 0; i < 4; ++i)
+                    attention_macs.push_back(cores[i]->array_unit->macOperations() - before[i]);
+                const uint64_t expected_macs = uint64_t(width) * tokens * (tokens + 1);
+                if (std::accumulate(attention_macs.begin(), attention_macs.end(), uint64_t{0}) != expected_macs)
+                    throw std::runtime_error("Total Attention work mismatch");
+            }
+            if (phase == "qkv") {
                 const auto& expected = reference.reference.at(prefix + "qkv");
                 const int span = width / count;
                 // Verification only: no model data is written or rearranged on the host.
-                const auto full = transfer == "direct" ? load("state_" + prefix + "qkv.bin") : Values{};
+                const auto full = transfer == "direct" && !direct_heads ? load("state_" + prefix + "qkv.bin") : Values{};
+                std::vector<Values> direct_shards;
+                if (direct_heads)
+                    for (char kind : {'q', 'k', 'v'})
+                        for (int head = 0; head < heads; ++head)
+                            direct_shards.push_back(load(head_tensor(kind, head)));
                 for (int i = 0; i < count; ++i) {
                     Values shard, actual;
                     for (int t = 0; t < tokens; ++t)
                         for (int part = 0; part < 3; ++part)
                             for (int c = 0; c < span; ++c) {
                                 shard.push_back(expected.at(t * 3 * width + part * width + i * span + c));
-                                if (transfer == "direct") actual.push_back(full.at(t * 3 * width + part * width + i * span + c));
+                                const int col = i * span + c;
+                                if (direct_heads)
+                                    actual.push_back(direct_shards.at(part * heads + col / dim).at(t * dim + col % dim));
+                                else if (transfer == "direct") actual.push_back(full.at(t * 3 * width + part * width + col));
                             }
                     if (transfer == "legacy") actual = load(count == 1 ? "state_" + prefix + "qkv.bin" :
                         "qkv_core" + std::to_string(i) + ".bin");
@@ -111,9 +152,25 @@ int sc_main(int argc, char** argv) {
                 }
             }
         }
-        double error = 0;
-        for (const auto& [name, expected] : reference.reference)
-            error = std::max(error, max_error(load("state_" + name + ".bin"), expected));
+        double error = shard_error;
+        std::map<std::string, int> context_offsets;
+        if (direct_heads)
+            for (int head = 0; head < heads; ++head)
+                for (int token = 0; token < tokens; ++token)
+                    context_offsets.emplace(prefix + "h" + std::to_string(head) + "t" + std::to_string(token) + "_context",
+                                            token * width + head * dim);
+        const auto concat = direct_heads ? load("state_" + prefix + "concat.bin") : Values{};
+        for (const auto& [name, expected] : reference.reference) {
+            if (direct_heads && name == prefix + "qkv") continue; // Checked per head before RoPE.
+            const auto context = context_offsets.find(name);
+            if (context == context_offsets.end()) {
+                error = std::max(error, max_error(load("state_" + name + ".bin"), expected));
+            } else {
+                const auto offset = context->second;
+                if (offset + dim > concat.size()) throw std::runtime_error("Invalid context tensor size");
+                error = std::max(error, max_error(Values(concat.begin() + offset, concat.begin() + offset + dim), expected));
+            }
+        }
         const bool pass = error <= 1e-5 && shard_error <= 1e-5;
         const double total = std::accumulate(times.begin(), times.end(), 0.0);
         std::ofstream out("qkv_comparison.json");
@@ -125,9 +182,17 @@ int sc_main(int argc, char** argv) {
             << ",\"modeled_ns\":" << total << ",\"max_abs_error\":" << error
             << ",\"shard_max_abs_error\":" << shard_error << ",\"checked_tensors\":" << reference.reference.size()
             << ",\"dram_GB_per_s\":25.6,\"dram_base_cycles\":50,\"dram_queue_wait_cycles\":"
-            << timing.shared_bandwidth->queuedCycles() << ",\"phases\":[";
-        const char* names[] = {"prefix", "qkv", "gather", "suffix"};
-        for (int i = 0; i < 4; ++i) out << (i ? "," : "") << "{\"name\":\"" << names[i]
+            << timing.shared_bandwidth->queuedCycles();
+        if (partition_attention) {
+            out << ",\"attention_partition\":\"" << attention_partition << "\",\"heads\":" << heads
+                << ",\"attention_cores\":" << (attention_partition == "qkv-only" ? 1 : attention_cores)
+                << ",\"a_ns\":" << std::accumulate(times.begin() + 1, times.end() - 1, 0.0)
+                << ",\"attention_macs_per_core\":[";
+            for (size_t i = 0; i < attention_macs.size(); ++i) out << (i ? "," : "") << attention_macs[i];
+            out << ']';
+        }
+        out << ",\"phases\":[";
+        for (size_t i = 0; i < phases.size(); ++i) out << (i ? "," : "") << "{\"name\":\"" << phases[i]
             << "\",\"ns\":" << times[i] << ",\"dram_bytes\":" << bytes[i]
             << ",\"dram_requests\":" << requests[i] << '}';
         out << "],\"qkv_macs_per_core\":[";
