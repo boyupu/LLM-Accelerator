@@ -93,8 +93,9 @@ bool MainCtrl::checkHazard(const BaseInstPtr_t& inst,
             const auto array_inst = std::dynamic_pointer_cast<LLM_SIM_INST::ArrayInst_t>(inst);
             const bool load_only = array_inst && array_inst->weight_action ==
                 LLM_SIM_INST::ArrayInst_t::WeightAction_t::LOAD_ONLY;
-            const bool reuse = array_inst && array_inst->weight_action ==
-                LLM_SIM_INST::ArrayInst_t::WeightAction_t::REUSE;
+            const bool reuse = array_inst && (array_inst->weight_action ==
+                LLM_SIM_INST::ArrayInst_t::WeightAction_t::REUSE || array_inst->weight_action ==
+                LLM_SIM_INST::ArrayInst_t::WeightAction_t::ACCUMULATE);
             // (a) DMA currently moving any Array buffer?
             if (!load_only && port_bundle_->hasType(InstType_t::DMA)) {
                 for (size_t i = 0; i < port_bundle_->count(InstType_t::DMA); ++i) {

@@ -32,7 +32,7 @@ int sc_main(int argc, char** argv) {
         manifest >> transfer;
         if (transfer != "direct" && transfer != "legacy") throw std::runtime_error("Invalid QKV transfer mode");
         const bool partition_attention = std::filesystem::exists("attention_plan.txt");
-        std::string attention_partition;
+        std::string attention_partition, qkv_schedule = "token-major";
         int heads = 0, attention_cores = 0;
         if (partition_attention) {
             std::ifstream attention_manifest("attention_plan.txt");
@@ -43,6 +43,11 @@ int sc_main(int argc, char** argv) {
                 (attention_partition != "qkv-only" && attention_partition != "heads" &&
                  attention_partition != "queries" && attention_partition != "heads-direct"))
                 throw std::runtime_error("Invalid Attention plan");
+            if (attention_manifest >> qkv_schedule) {
+                std::string extra;
+                if ((qkv_schedule != "token-major" && qkv_schedule != "reuse4") || (attention_manifest >> extra))
+                    throw std::runtime_error("Invalid QKV schedule");
+            }
         }
         const bool direct_heads = attention_partition == "heads-direct";
         const int dim = partition_attention ? width / heads : 0;
@@ -91,6 +96,7 @@ int sc_main(int argc, char** argv) {
         std::vector<uint64_t> bytes;
         std::vector<uint64_t> requests;
         double shard_error = 0;
+        uint64_t qkv_weight_reads = 0, qkv_weight_bytes = 0;
         std::vector<uint64_t> qkv_macs, attention_macs;
         std::vector<std::string> phases = {"prefix", "qkv", "gather"};
         if (partition_attention) phases.insert(phases.end(), {"rope", "attention"});
@@ -101,6 +107,12 @@ int sc_main(int argc, char** argv) {
             const auto request_start = timing.shared_bandwidth->requests();
             std::vector<uint64_t> before;
             for (const auto& c : cores) before.push_back(c->array_unit->macOperations());
+            if (phase == "qkv") {
+                for (const auto& c : cores) {
+                    qkv_weight_reads += c->array_unit->weightReadRequests();
+                    qkv_weight_bytes += c->array_unit->weightReadBytes();
+                }
+            }
             const bool parallel = phase == "qkv" || phase == "rope" || phase == "attention";
             const int participants = phase == "attention" && attention_partition != "qkv-only"
                 ? attention_cores : (phase == "qkv" || phase == "rope") ? count : 1;
@@ -121,6 +133,21 @@ int sc_main(int argc, char** argv) {
                     throw std::runtime_error("Total Attention work mismatch");
             }
             if (phase == "qkv") {
+                uint64_t reads = 0, weight_bytes = 0;
+                for (const auto& c : cores) {
+                    reads += c->array_unit->weightReadRequests();
+                    weight_bytes += c->array_unit->weightReadBytes();
+                }
+                qkv_weight_reads = reads - qkv_weight_reads;
+                qkv_weight_bytes = weight_bytes - qkv_weight_bytes;
+                if (qkv_schedule == "reuse4") {
+                    const size_t cols = 3 * width / count;
+                    const size_t tile_rows = LLM_SIM_ARRAY::RESIDENT_WEIGHT_BYTES / (cols * sizeof(float));
+                    const uint64_t batches = (tokens + 3) / 4;
+                    if (tile_rows == 0 || qkv_weight_reads != batches * count * ((width + tile_rows - 1) / tile_rows) ||
+                        qkv_weight_bytes != batches * 3 * width * width * sizeof(float))
+                        throw std::runtime_error("QKV reuse did not load each weight tile once per batch");
+                }
                 const auto& expected = reference.reference.at(prefix + "qkv");
                 const int span = width / count;
                 // Verification only: no model data is written or rearranged on the host.
@@ -176,6 +203,8 @@ int sc_main(int argc, char** argv) {
         std::ofstream out("qkv_comparison.json");
         out << std::setprecision(17) << "{\"pass\":" << (pass ? "true" : "false")
             << ",\"physical_cores\":4,\"qkv_cores\":" << count << ",\"block\":" << block
+            << ",\"qkv_schedule\":\"" << qkv_schedule << "\",\"qkv_weight_reads\":" << qkv_weight_reads
+            << ",\"qkv_weight_bytes\":" << qkv_weight_bytes
             << ",\"transfer_mode\":\"" << transfer << "\""
             << ",\"dram_profile\":\"shared-bandwidth-v1\",\"clock_period_ps\":1000"
             << ",\"memory_profile\":\"" << (tiled ? "bounded-transformer-v1" : "compiler-bounded-transformer") << "\""

@@ -20,6 +20,24 @@ def write_tensor(name, offset, length, src, source_offset=0):
             f'DRAM 0 {name} {offset * 4} {length * 4}']
 
 
+def qkv_program(width, tokens, block, core, count, transfer='direct'):
+    source = f'state_l{block}_norm1.bin'
+    destination = f'state_l{block}_qkv.bin'
+    span = width // count
+    for token in range(tokens):
+        yield from read_tensor(source, token * width, width, 'ARRAY IN')
+        # Same policy for all configurations: one weight fetch per token.
+        yield f'ARRAY IS {width} {3 * span} qkv_weight{core}.bin 0 {width * 3 * span * 4}'
+        if count > 1 and transfer == 'direct':
+            # Write disjoint Q/K/V positions using the local Array source offsets.
+            for part in range(3):
+                offset = token * 3 * width + part * width + core * span
+                yield from write_tensor(destination, offset, span, 'ARRAY OUT', source_offset=part * span)
+        else:
+            target = destination if count == 1 else f'qkv_core{core}.bin'
+            yield from write_tensor(target, token * 3 * span, 3 * span, 'ARRAY OUT')
+
+
 def compile_plan(model, output, block, count, transfer='direct'):
     if transfer not in ('direct', 'legacy'):
         raise ValueError('QKV transfer must be direct or legacy')
@@ -63,29 +81,14 @@ def compile_plan(model, output, block, count, transfer='direct'):
     for core, cols in enumerate(columns):
         name = f'qkv_weight{core}.bin'
         save(output / name, [weights[r * 3 * width + c] for r in range(width) for c in cols])
-        target = destination if count == 1 else f'qkv_core{core}.bin'
-        program = []
-        for token in range(tokens):
-            program += read_tensor(source, token * width, width, 'ARRAY IN')
-            # Same baseline policy for all configurations: one weight fetch per token.
-            program += [f'ARRAY IS {width} {len(cols)} {name} 0 {width * len(cols) * 4}']
-            if count > 1 and transfer == 'direct':
-                # Each core writes three disjoint Q/K/V ranges in the final layout.
-                # DMA source offsets select its local Array output; these are real
-                # timed writes through the same shared DRAM, not a host-side merge.
-                span = width // count
+        programs[f'qkv_core{core}.txt'] = qkv_program(width, tokens, block, core, count, transfer)
+        if count > 1 and transfer == 'legacy':
+            span = width // count
+            for token in range(tokens):
                 for part in range(3):
-                    program += write_tensor(destination, token * 3 * width + part * width + core * span,
-                                            span, 'ARRAY OUT', source_offset=part * span)
-            else:
-                program += write_tensor(target, token * len(cols), len(cols), 'ARRAY OUT')
-            if count > 1 and transfer == 'legacy':
-                span = width // count
-                for part in range(3):
-                    gather += read_tensor(target, token * len(cols) + part * span, span, 'DMA K_BUFFER')
+                    gather += read_tensor(f'qkv_core{core}.bin', token * len(cols) + part * span, span, 'DMA K_BUFFER')
                     gather += write_tensor(destination, token * 3 * width + part * width + core * span,
                                            span, 'DMA K_BUFFER')
-        programs[f'qkv_core{core}.txt'] = program
     programs['gather.txt'] = gather or ['# QKV cores already wrote the final layout']
     for name, program in programs.items():
         (output / name).write_text('\n'.join(program) + '\n')
