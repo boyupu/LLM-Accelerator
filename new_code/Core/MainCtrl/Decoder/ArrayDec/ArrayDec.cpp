@@ -1,4 +1,5 @@
 #include "Core/MainCtrl/Decoder/ArrayDec/ArrayDec.h"
+#include "Core/ArrayUnit/array_params.h"
 #include "utils/BaseInst.h"
 #include "utils/Req.h"
 #include <iomanip>
@@ -33,6 +34,18 @@ BaseInstPtr_t ArrayDec::decode(const std::string& inst_str) {
     int row = 1, col = 1;
     if (!(iss >> opcode >> mode_str >> row >> col) || row <= 0 || col <= 0)
         throw std::invalid_argument("Invalid ARRAY dimensions");
+    if (mode_str == "ACCUM") {
+        int slot, count, begin, end;
+        std::string extra;
+        if (!(iss >> slot >> count >> begin >> end) || (iss >> extra) || count < 1 || count > 4 ||
+            slot < 0 || slot >= count || begin < 0 || begin > 1 || end < 0 || end > 1 ||
+            (begin && slot != 0) || (end && slot != count - 1) ||
+            size_t(count) * col * sizeof(float) > LLM_SIM_ARRAY::MLP_OUTPUT_SCRATCH_BYTES)
+            throw std::invalid_argument("Invalid ARRAY ACCUM batch slot or scratch size");
+        const ArrayInst_t::BatchTile batch{slot, count, begin != 0, end != 0};
+        return std::make_shared<ArrayInst_t>(ArrayInst_t::IS, row, col, nullptr,
+                                            ArrayInst_t::WeightAction_t::ACCUMULATE, false, batch);
+    }
     const bool bf16 = mode_str == "LOAD_BF16" || mode_str == "IS_BF16" || mode_str == "OS_BF16";
     if (bf16) mode_str.resize(mode_str.size() - 5);
 

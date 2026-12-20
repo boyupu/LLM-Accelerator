@@ -59,10 +59,17 @@ class ArrayInst_t : public BaseInst_t {
             SV = 3,
             NUM_MODES = 4
         };
-        enum class WeightAction_t { FETCH_AND_COMPUTE, LOAD_ONLY, REUSE };
+        enum class WeightAction_t { FETCH_AND_COMPUTE, LOAD_ONLY, REUSE, ACCUMULATE };
+        struct BatchTile {
+            int slot;
+            int count;
+            bool begin;
+            bool end;
+        };
         explicit ArrayInst_t(ArrayMode_t mode, int row, int col, LLM_SIM_DRAM::ReqPtr_t req_ptr,
-                             WeightAction_t action = WeightAction_t::FETCH_AND_COMPUTE, bool bf16 = false)
-            : req_ptr(req_ptr), row(row), col(col), mode(mode), weight_action(action), bf16(bf16) {
+                             WeightAction_t action = WeightAction_t::FETCH_AND_COMPUTE, bool bf16 = false,
+                             BatchTile batch = {0, 0, false, false})
+            : req_ptr(req_ptr), row(row), col(col), mode(mode), weight_action(action), bf16(bf16), batch(batch) {
             this->type_ = InstType_t::ARRAY;
         }
         
@@ -72,6 +79,7 @@ class ArrayInst_t : public BaseInst_t {
         const ArrayMode_t mode;
         const WeightAction_t weight_action;
         const bool bf16; // Packed BF16 weights and BF16 input, FP32 accumulator/output.
+        const BatchTile batch;
 
         
 };

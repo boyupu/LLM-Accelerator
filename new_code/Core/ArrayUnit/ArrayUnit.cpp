@@ -56,7 +56,7 @@ void ArrayUnit<T>::run() {
             auto result = execute_bounded(inst_ptr, *input);
             peak_output_scratch_bytes_ = std::max(peak_output_scratch_bytes_, result.value.size() * sizeof(T));
             out_buf_out.write(std::make_shared<LLM_SIM_DATA::Data_t<T>>(std::move(result)));
-        } else if (action == Action::REUSE) {
+        } else if (action == Action::REUSE || action == Action::ACCUMULATE) {
             if (!resident_valid_)
                 throw std::runtime_error("ArrayUnit: REUSE requires a prior LOAD");
             if (resident_rows_ != inst_ptr->row || resident_cols_ != inst_ptr->col || resident_bf16_ != inst_ptr->bf16)
@@ -107,11 +107,15 @@ void ArrayUnit<T>::run() {
                     throw std::runtime_error("ArrayUnit: MLP input buffer exceeds scratch capacity");
                 peak_input_scratch_bytes_ = std::max(peak_input_scratch_bytes_, input->value.size() * sizeof(T));
             }
-            auto result = execute_lanes(inst_ptr, *input, *weights);
-            if (bounded_mlp_)
-                peak_output_scratch_bytes_ = std::max(peak_output_scratch_bytes_, result.value.size() * sizeof(T));
-            out_buf_out.write(std::make_shared<LLM_SIM_DATA::Data_t<T>>(std::move(result)));
-            if (action == Action::REUSE) ++reuse_computations_;
+            if (action == Action::ACCUMULATE) {
+                accumulate_batch(*inst_ptr, *input);
+            } else {
+                auto result = execute_lanes(inst_ptr, *input, *weights);
+                if (bounded_mlp_)
+                    peak_output_scratch_bytes_ = std::max(peak_output_scratch_bytes_, result.value.size() * sizeof(T));
+                out_buf_out.write(std::make_shared<LLM_SIM_DATA::Data_t<T>>(std::move(result)));
+            }
+            if (action == Action::REUSE || action == Action::ACCUMULATE) ++reuse_computations_;
         }
 
         auto busy_off = *array_busy.read();
@@ -185,23 +189,61 @@ LLM_SIM_DATA::Data_t<T> ArrayUnit<T>::execute_bounded(
                 LLM_SIM_ARRAY::RESIDENT_WRITE_BYTES_PER_CYCLE;
         wait(static_cast<int>(fill));
         weight_bank_fill_cycles_ += fill;
-        for (size_t base = 0; base < cols; base += LLM_SIM_ARRAY::MAC_LANES) {
-            const size_t valid = std::min(LLM_SIM_ARRAY::MAC_LANES, cols - base);
-            for (size_t local_row = 0; local_row < count; ++local_row) {
-                for (size_t lane = 0; lane < valid; ++lane)
-                    result.value[base + lane] += input.value[first_row + local_row] *
-                        weight_buffer.value[local_row * cols + base + lane];
-                mac_operations_ += valid;
-                ++active_mac_cycles_;
-                ++compute_cycles_;
-                wait();
-            }
-            ++output_tiles_;
-        }
+        accumulate_rows(count, cols, input.value.data() + first_row, weight_buffer.value.data(), result.value.data());
     }
     wait(static_cast<int>(LLM_SIM_ARRAY::COMPUTE_PIPELINE_CYCLES));
     compute_cycles_ += LLM_SIM_ARRAY::COMPUTE_PIPELINE_CYCLES;
     return result;
+}
+
+template <typename T>
+void ArrayUnit<T>::accumulate_batch(const LLM_SIM_INST::ArrayInst_t& inst,
+                                   const LLM_SIM_DATA::Data_t<T>& input) {
+    const auto batch = inst.batch;
+    const size_t rows = inst.row, cols = inst.col;
+    if (inst.bf16 || inst.mode != LLM_SIM_INST::ArrayInst_t::IS || batch.count < 1 || batch.count > 4 ||
+        batch.slot < 0 || batch.slot >= batch.count || (batch.begin && batch.slot != 0) ||
+        (batch.end && batch.slot != batch.count - 1) || input.value.size() != rows ||
+        rows * sizeof(T) > LLM_SIM_ARRAY::MLP_INPUT_SCRATCH_BYTES ||
+        batch.count * cols * sizeof(T) > LLM_SIM_ARRAY::MLP_OUTPUT_SCRATCH_BYTES)
+        throw std::runtime_error("ArrayUnit: invalid resident batch accumulation");
+    if (batch.begin) {
+        if (batch_output_) throw std::runtime_error("ArrayUnit: previous accumulation batch still open");
+        batch_output_ = std::make_shared<LLM_SIM_DATA::Data_t<T>>();
+        batch_output_->value.assign(batch.count * cols, T{});
+        batch_output_->size_ = {batch.count, inst.col};
+    }
+    if (!batch_output_ || batch_output_->size_[0] != batch.count || batch_output_->size_[1] != inst.col ||
+        batch.slot != next_batch_slot_)
+        throw std::runtime_error("ArrayUnit: unexpected accumulation batch slot");
+
+    peak_input_scratch_bytes_ = std::max(peak_input_scratch_bytes_, rows * sizeof(T));
+    peak_output_scratch_bytes_ = std::max(peak_output_scratch_bytes_, batch_output_->value.size() * sizeof(T));
+    accumulate_rows(rows, cols, input.value.data(), weight_buffer.value.data(),
+                    batch_output_->value.data() + batch.slot * cols);
+    wait(static_cast<int>(LLM_SIM_ARRAY::COMPUTE_PIPELINE_CYCLES));
+    compute_cycles_ += LLM_SIM_ARRAY::COMPUTE_PIPELINE_CYCLES;
+    next_batch_slot_ = (next_batch_slot_ + 1) % batch.count;
+    if (batch.end) {
+        out_buf_out.write(batch_output_);
+        batch_output_.reset();
+    }
+}
+
+template <typename T>
+void ArrayUnit<T>::accumulate_rows(size_t rows, size_t cols, const T* input, const T* weights, T* partial) {
+    for (size_t base = 0; base < cols; base += LLM_SIM_ARRAY::MAC_LANES) {
+        const size_t valid = std::min(LLM_SIM_ARRAY::MAC_LANES, cols - base);
+        for (size_t row = 0; row < rows; ++row) {
+            for (size_t lane = 0; lane < valid; ++lane)
+                partial[base + lane] += input[row] * weights[row * cols + base + lane];
+            mac_operations_ += valid;
+            ++active_mac_cycles_;
+            ++compute_cycles_;
+            wait();
+        }
+        ++output_tiles_;
+    }
 }
 
 template <typename T>

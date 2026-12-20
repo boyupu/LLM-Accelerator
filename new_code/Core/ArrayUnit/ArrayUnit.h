@@ -57,10 +57,14 @@ class ArrayUnit : public sc_core::sc_module {
                                              const LLM_SIM_DATA::Data_t<T>& weights);
         LLM_SIM_DATA::Data_t<T> execute_bounded(const LLM_SIM_INST::ArrayInstPtr_t& inst,
                                                const LLM_SIM_DATA::Data_t<T>& input);
+        void accumulate_batch(const LLM_SIM_INST::ArrayInst_t& inst, const LLM_SIM_DATA::Data_t<T>& input);
+        void accumulate_rows(size_t rows, size_t cols, const T* input, const T* weights, T* partial);
         const int id_;
         const bool bounded_mlp_;
         LLM_SIM_DRAM::ReqPtr_t packet_req(const LLM_SIM_INST::ArrayInst_t& curr_inst);
         LLM_SIM_DATA::Data_t<T> weight_buffer;
+        LLM_SIM_DATA::DataPtr_t<T> batch_output_;
+        int next_batch_slot_ = 0;
         bool resident_valid_ = false;
         bool resident_bf16_ = false;
         int resident_rows_ = 0, resident_cols_ = 0;
