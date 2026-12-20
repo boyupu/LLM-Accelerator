@@ -27,6 +27,33 @@ RMSNorm → QKV 投影 → 對 Q、K 做 RoPE → QK 分數 → Softmax → 乘 
 
 實驗範圍是 FP32 prefill 和目前產生器的 causal multi-head Attention。大投影沿用 16 KiB bank 的分塊載入和 4 KiB Array input／output scratch 限制。每組完整模型的輸出都與參考張量比較，門檻是最大絕對誤差 10⁻⁵。直寫模式從各 head 的實際輸出核對 QKV，並從交接張量的對應位置核對 context。
 
+## 解析成本估算
+
+用同一組排程指令估算 A 段的 cycles、DRAM bytes、請求數和 bus service cycles。範圍與 `a_ns` 一致，涵蓋 QKV、RoPE、Attention 以及各 phase 的同步收尾。可從模型讀取形狀，也可直接指定 width、heads、token 數，省去模型產生與數值模擬。
+
+```bash
+python3 new_code/examples/transformer/attention_cost.py --shape 256 4 8 --tiled --cores 4
+python3 new_code/examples/transformer/attention_cost.py --model .runs/a_model256 --json
+python3 new_code/examples/transformer/test_attention_cost.py
+```
+
+估算器計入 Array 分塊讀取、Vector 運算、DMA 和共享 DRAM 的傳輸排隊。每核以指令順序累加時間，各核可同時運算或等待 DRAM；匯流排每次服務一筆傳輸。這是對時間的近似，SystemC 的核內重疊和底層仲裁仍可能影響候選排序。驗證直接使用下方已發表的數字。
+
+`--compare-qkv-reuse` 並排顯示現行排程和每個權重 tile 最多供四個 token 共用時的 QKV、A 段 cycles 與 DRAM 流量。每核在 16 KiB bank 中保留一個 tile，並在 4 KiB output scratch 中保留各 token 的部分和，直到所有 row tiles 算完才寫出 QKV。容量不足的方案會標示原因。這個選項評估的是假設排程，使用 `--json` 可查看權重流量、總流量與請求數。
+
+```bash
+python3 new_code/examples/transformer/attention_cost.py --shape 256 4 8 --tiled --cores 4 --strategies heads-direct --compare-qkv-reuse
+```
+
+SystemC 以 `--qkv-schedules token-major reuse4` 對照兩種排程。`reuse4` 用 `ARRAY LOAD` 讀入一個權重 tile，再以 `ARRAY ACCUM` 更新最多四個 token 的部分和。最後一塊完成後，DMA 從各 token 對應的 scratch 偏移寫回。在相同 Attention 策略下，兩個排程寫出的張量布局相同。執行器會核對每核 QKV MAC、實際的權重讀取次數與 bytes，以及完整模型輸出。
+
+```bash
+python3 new_code/examples/transformer/attention_partition.py \
+  --runner new_code/build/bin/run_qkv --model .runs/a_model256 \
+  --output .runs/a_model256_reuse_study --block 3 --cores 4 \
+  --strategies heads-direct --qkv-schedules token-major reuse4
+```
+
 ## 實測結果
 
 四份模型共完成 45 組可行排程，全部通過數值驗證。下表列出可對照切法的配置。使用文末設定重跑後，各輸出目錄的 `summary.json` 會包含完整資料。
